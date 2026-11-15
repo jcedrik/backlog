@@ -481,6 +481,7 @@ make correlated  # corrélé contre simple contre PyMatching, mêmes tirages (~1
 make noise-study # l'écart de décomposition avec portes CX ou CZ, bruit uniforme ou SI1000 (~3 min)
 make predecoder  # prédécodeurs paresseux et partiel : travail, exactitude, temps (~10 min)
 make google-data # décode les données Willow de Google, backlog contre PyMatching (voir docs)
+make google-stream # les mêmes données en fenêtres parallèles : les cœurs qui suivent un cycle de 1,1 µs
 make demo        # la démo dans le navigateur, sur http://localhost:8000/demo/
 make compare     # balayage PyMatching contre Union-Find avec sinter (long, reprenable)
 make streaming   # fenêtres glissantes : précision, latence, backlog (quelques minutes)

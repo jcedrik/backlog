@@ -11,8 +11,9 @@
 """
 from .decoder import (DecodeResult, ParallelWindowDecoder, ReferenceDecoder,
                       SlidingWindowDecoder, UnionFindDecoder)
-from .dem import (Correlations, GraphEdges, decompose_by_basis, dem_correlations, dem_to_edges,
-                  detector_basis, detector_layers, regularization_strength, surface_code_basis)
+from .dem import (Correlations, GraphEdges, circuit_layers, decompose_by_basis, dem_correlations,
+                  dem_to_edges, detector_basis, detector_layers, regularization_strength,
+                  surface_code_basis)
 from .sinter_decoder import (SinterParallelWindowDecoder, SinterSlidingWindowDecoder,
                              SinterUnionFindDecoder, sinter_decoders)
 
@@ -29,6 +30,7 @@ __all__ = [
     "SinterUnionFindDecoder",
     "SlidingWindowDecoder",
     "UnionFindDecoder",
+    "circuit_layers",
     "decompose_by_basis",
     "dem_correlations",
     "dem_to_edges",

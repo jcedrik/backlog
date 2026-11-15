@@ -145,6 +145,48 @@ batch decoding on one laptop core, so not a real-time latency. Measured edge
 probabilities help the plain decoders by 3 to 4% but not the correlated ones,
 whose conditional probabilities still come from the SI1000 model.
 
+## Streaming: would it keep up?
+
+The numbers above decode a whole shot at once. A decoder attached to the
+processor cannot: syndromes arrive one round per cycle, 1.1 µs on Willow, and
+if corrections do not follow at that pace the delay grows without bound (the
+backlog problem this repository is named after). `make google-stream` puts the
+250-round experiments through the real-time path instead:
+
+```bash
+make google-stream                      # about 45 minutes, on an idle machine
+make google-stream DATA=/path/to/unzipped
+python python/google_stream.py data/google --resume   # carry on a stopped run
+make google-stream-plot
+```
+
+Each shot is decoded with parallel windows (core windows that commit d rounds
+with d rounds of buffer on each side, seams of d rounds; `--window` changes
+the shape), plain and correlated, and three things are recorded in
+`results/google/google_stream.csv`:
+
+- **Accuracy.** Logical errors of windowed and whole-shot decoding on the
+  same shots, and how many shots each gets wrong alone, so the cost of
+  windowing on real syndromes is a paired comparison.
+- **Work, and cores.** The work time of every window, measured in C++, gives
+  the decoding work per committed round. A scheduling model then replays the
+  shots end to end as one stream (a round every 1.1 µs, a window starts when
+  its last round is in, N cores take ready windows in order) and reports the
+  cores that keep up with 15% headroom and the delay from "syndrome complete"
+  to "correction committed".
+- **The model against real threads.** Wall time per shot with 1, 2, 4, ...
+  threads on the machine at hand, next to the model's prediction for each
+  count (`google_stream_threads.csv`), and the measured decoding time per
+  round next to the cycle.
+
+Time layers come from the circuit itself (`backlog.circuit_layers`: a
+detector belongs to the readout block of its latest measurement), so no
+coordinate convention is assumed.
+
+What this does not measure: the syndromes come from a file, not from a control
+system, so there is no network or readout latency in the delay, and the cores
+are those of a laptop or server, not of hardware next to the fridge.
+
 ## Reading the numbers
 
 The logical error per round is ε = (1 − (1 − 2 P_L)^(1/rounds)) / 2 for one

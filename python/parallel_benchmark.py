@@ -149,18 +149,19 @@ def dataflow_makespan(cores, seams, workers):
     return end
 
 
-def simulate_stream(cores, seams, n_cores, commit, buffer, seam):
+def simulate_stream(cores, seams, n_cores, commit, buffer, seam, cycle_us: float = CYCLE_US):
     """Delay from 'data complete' to 'committed' for each period of a stream.
 
     Core window i is ready once its last buffered round has arrived; the seam
     between cores i and i + 1 is ready once both are committed. Event-driven
     list scheduling on n_cores: whenever a core is free, it takes the ready
     window of the oldest period (so periods complete in order, as a real-time
-    decoder must), and no core sits idle while a window is ready.
+    decoder must), and no core sits idle while a window is ready. A round
+    arrives every cycle_us microseconds.
     """
     period = commit + seam
     k = len(cores)
-    release = (np.arange(k) * period + commit + buffer) * CYCLE_US
+    release = (np.arange(k) * period + commit + buffer) * cycle_us
     free = [0.0] * n_cores
     ready, pending = [], []          # ready: (priority, kind, i); pending: (time, ...)
     next_core = 0

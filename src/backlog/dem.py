@@ -353,3 +353,43 @@ def detector_layers(dem: stim.DetectorErrorModel) -> np.ndarray:
         if np.any(np.diff(layers) < 0):
             raise ValueError("detector layers must be non-decreasing with the detector id")
     return layers.astype(np.int32)
+
+
+def circuit_layers(circuit: stim.Circuit) -> np.ndarray:
+    """Time layer of each detector, from the measurements it compares.
+
+    Measurements come in blocks: a run of measurement instructions with no
+    gate, reset or DETECTOR in between (one round's readout, or the final
+    data readout). A detector belongs to the block of the latest measurement
+    it involves, and layers number those blocks from 0. For Stim's memory
+    circuits this is what ``detector_layers`` reads from the coordinates, but
+    it needs none, so it also works on circuits that carry other coordinates
+    or no coordinates at all (Google's experiment circuits). Raises
+    ValueError if the layers do not grow with the detector id, which the
+    window decoders need.
+    """
+    block = -1
+    in_block = False
+    block_of: list[int] = []      # block of every measurement so far
+    last: list[int] = []          # block of each detector's latest measurement
+    for inst in circuit.flattened():
+        name = inst.name
+        if name == "DETECTOR":
+            recs = [t.value for t in inst.targets_copy() if t.is_measurement_record_target]
+            if not recs:
+                raise ValueError("a detector with no measurement has no time layer")
+            last.append(block_of[len(block_of) + max(recs)])
+            in_block = False
+            continue
+        gate = stim.gate_data(name)
+        if gate.produces_measurements:
+            if not in_block:
+                block += 1
+                in_block = True
+            block_of.extend([block] * inst.num_measurements)
+        elif gate.is_unitary or gate.is_reset:
+            in_block = False
+    blocks = np.asarray(last, dtype=np.int64)
+    if blocks.size and np.any(np.diff(blocks) < 0):
+        raise ValueError("detector layers must be non-decreasing with the detector id")
+    return np.unique(blocks, return_inverse=True)[1].astype(np.int32)

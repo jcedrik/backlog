@@ -456,6 +456,7 @@ make correlated  # correlated vs plain vs PyMatching, same shots (~15 min on 2 c
 make noise-study # the decomposition gap with CX or CZ gates, uniform or SI1000 noise (~3 min)
 make predecoder  # lazy and partial predecoders: work, accuracy, time (~10 min, idle machine)
 make google-data # decode Google's Willow surface code data, backlog vs PyMatching (needs the data, see docs)
+make google-stream # the same data through parallel windows: cores that keep up with a 1.1 µs cycle
 make demo        # the browser demo at http://localhost:8000/demo/
 make compare     # PyMatching vs Union-Find sweep with sinter (long, resumable)
 make streaming   # sliding windows: accuracy, latency, backlog (a few minutes)

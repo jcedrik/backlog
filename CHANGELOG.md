@@ -2,6 +2,16 @@
 
 ## Unreleased
 
+- `python/google_stream.py` and `make google-stream`: the 250-round
+  experiments of Google's dataset through the real-time path. Parallel
+  windows, plain and correlated, against whole-shot decoding on the same
+  shots; the decoding work per round of real syndromes; the cores that keep
+  up with Willow's 1.1 µs cycle and the delay they leave, from a scheduling
+  model checked against real threads.
+- `backlog.circuit_layers`: the time layer of every detector from the
+  circuit's measurements, with no coordinates. `SlidingWindowDecoder` and
+  `ParallelWindowDecoder.from_circuit` fall back on it, so they work on
+  circuits without Stim's coordinates.
 - `python/google_data.py` and `make google-data`: decode Google's Willow
   surface code experiments (Nature 2025, Zenodo 13273331) with PyMatching and
   backlog, plain and correlated, on Google's SI1000 model and on edge

@@ -184,6 +184,59 @@ def test_rescore_google_replaces_the_shipped_rows(dataset, tmp_path):
     assert google_data.rescore_google(dataset, out, log=lambda *_: None) == again
 
 
+def test_stream(tmp_path):
+    """python/google_stream.py: windowed decoding of a long experiment, the work per
+    round, the cores that keep up, and the model against real threads."""
+    sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "python"))
+    import google_stream
+
+    root = tmp_path / "data"
+    make_dataset(root, distances=(3,), rounds=(6, 30), shots=1500)
+    out = tmp_path / "google_stream.csv"
+    rows = google_stream.run(root, shots=1500, timing_shots=100, threads=[1, 2], out=out, log=lambda *_: None)
+    assert [(r["patch"], r["rounds"], r["mode"]) for r in rows] == [
+        ("d3_at_q0_3", "30", "plain"), ("d3_at_q0_3", "30", "correlated")]  # the longest experiment only
+    for r in rows:
+        assert (r["layers"], r["commit"], r["buffer"], r["seam"]) == ("31", "3", "3", "3")
+        whole, window = int(r["errors_whole"]), int(r["errors_window"])
+        assert 0 < whole < 750 and abs(window - whole) <= 0.2 * whole + 10
+        assert window - whole == int(r["window_only_wrong"]) - int(r["whole_only_wrong"])
+        assert float(r["work_us_per_round"]) > 0 and float(r["whole_us_per_round"]) > 0
+        assert 1 <= int(r["cores_minimum"]) <= int(r["cores_needed"])
+        assert 0 < float(r["utilization"]) < 1
+        assert float(r["delay_p50_us"]) <= float(r["delay_p99_us"]) <= float(r["delay_max_us"])
+    threads = google_stream.read_rows(out.with_name("google_stream_threads.csv"))
+    assert [(t["mode"], t["threads"]) for t in threads] == [
+        ("plain", "1"), ("plain", "2"), ("correlated", "1"), ("correlated", "2")]
+    for t in threads:
+        assert float(t["us_per_round"]) == pytest.approx(float(t["wall_us_per_shot"]) / 30)
+        if t["threads"] == "1":  # the model of one thread is the measurement itself, up to timing noise
+            assert -1e-9 <= float(t["model_error"]) < 1.0
+    traces = google_stream.read_rows(out.with_name("google_stream_backlog.csv"))
+    assert {t["mode"] for t in traces} == {"plain", "correlated"} and all(float(t["delay_us"]) > 0 for t in traces)
+    # a stopped run carries on: nothing left to do here
+    log = []
+    assert google_stream.run(root, shots=1500, timing_shots=100, threads=[1, 2], out=out, resume=True,
+                             log=log.append) == rows
+    assert log[0].startswith("1 experiments already in")
+    summary = google_stream.summarize(rows, threads)
+    assert [(s["distance"], s["mode"]) for s in summary] == [(3, "plain"), (3, "correlated")]
+    assert "keeps up" in google_stream.table(summary) or "falls behind" in google_stream.table(summary)
+    pytest.importorskip("matplotlib")
+    google_stream.plot(out)
+    assert out.with_suffix(".png").stat().st_size > 10_000
+
+
+def test_cores_for():
+    sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "python"))
+    import google_stream
+
+    # 6 rounds every 1.1 us is 6.6 us of budget per core and period
+    assert google_stream.cores_for(3.0, 6, 1.1) == (1, 1)
+    assert google_stream.cores_for(6.0, 6, 1.1) == (1, 2)    # fits, but not with 15% headroom
+    assert google_stream.cores_for(20.0, 6, 1.1) == (4, 4)
+
+
 def test_eps_per_round_round_trips():
     eps = 0.004
     for r in (1, 10, 250):

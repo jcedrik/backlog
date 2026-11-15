@@ -227,6 +227,32 @@ def test_sinter_parallel_window_decoder():
     assert 0 < stats[0].errors < 400
 
 
+def test_circuit_layers_need_no_coordinates():
+    """Detector time layers from the measurements, equal to the coordinate ones."""
+    for task in ("rotated_memory_z", "rotated_memory_x", "unrotated_memory_z"):
+        for d, rounds in ((3, 1), (3, 7), (5, 12)):
+            circuit = stim.Circuit.generated(f"surface_code:{task}", distance=d, rounds=rounds,
+                                             after_clifford_depolarization=1e-3,
+                                             before_measure_flip_probability=1e-3)
+            want = backlog.detector_layers(circuit.detector_error_model())
+            assert np.array_equal(backlog.circuit_layers(circuit), want)
+            assert want.max() == rounds  # one layer per round, one for the final data readout
+    # without coordinates the window decoders fall back on it, and decode the same
+    circuit = surface(3, 0.004, 12)
+    bare = stim.Circuit("\n".join(
+        line.split("(")[0] + " " + line.split(")", 1)[1] if line.strip().startswith("DETECTOR(") else line
+        for line in str(circuit.flattened()).splitlines() if not line.startswith("QUBIT_COORDS")))
+    assert bare.num_detectors == circuit.num_detectors
+    with pytest.raises(ValueError):
+        backlog.detector_layers(bare.detector_error_model())
+    dets = circuit.compile_detector_sampler(seed=5).sample(300)
+    for cls in (backlog.SlidingWindowDecoder, backlog.ParallelWindowDecoder):
+        a = cls.from_circuit(circuit, commit=3, buffer=3)
+        b = cls.from_circuit(bare, commit=3, buffer=3)
+        assert a.num_layers == b.num_layers == 13
+        assert np.array_equal(a.decode_batch(dets), b.decode_batch(dets))
+
+
 # --- Correlated decoding ----------------------------------------------------
 
 @pytest.mark.parametrize("task", ["rotated_memory_z", "rotated_memory_x", "unrotated_memory_z"])
