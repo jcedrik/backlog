@@ -12,7 +12,9 @@ syndromes the processor produced:
 
 accuracy   Does windowing cost logical errors? Whole-shot and windowed
            decoding of the same shots, plain and correlated (alpha = 0.5),
-           paired: only the shots where the two disagree matter.
+           paired: only the shots where the two disagree matter. After 250
+           rounds the error fraction is close to one half, so the cost is
+           reported per round (see summarize).
 work       How much decoding work does a round of real syndromes take, and
            so how many cores keep up with a round every 1.1 µs? Every
            window's work time is measured in C++; a scheduling model replays
@@ -239,30 +241,53 @@ def run(root: Path, *, patches=None, bases=None, rounds=None, shots=20000, timin
 
 # ---------------------------------------------------------------- analysis
 
-def summarize(rows: list[dict], thread_rows: list[dict]) -> list[dict]:
-    """One line per distance and mode, over its experiments."""
+def summarize(rows: list[dict], thread_rows: list[dict], cycle_us: float = CYCLE_US) -> list[dict]:
+    """One line per distance and mode, over its experiments.
+
+    After hundreds of rounds the error fraction P sits close to one half, where
+    counts barely move whatever the decoder does, so the cost of windowing is
+    given per round: 1 - 2P = (1 - 2 eps)^rounds on the pooled shots, windowed
+    over whole-shot. Its standard error comes from the shots only one of the
+    two gets wrong (the others cancel in a paired comparison).
+    """
     out = []
     for d in sorted({int(r["distance"]) for r in rows}):
         for mode in MODES:
             sel = [r for r in rows if int(r["distance"]) == d and r["mode"] == mode]
             if not sel:
                 continue
-            tsel = [t for t in thread_rows if int(t["distance"]) == d and t["mode"] == mode]
-            by_threads = {}
-            for t in tsel:
-                by_threads.setdefault(int(t["threads"]), []).append(t)
+            exps = {(r["patch"], r["basis"]) for r in sel}
+            tsel = [t for t in thread_rows if int(t["distance"]) == d and t["mode"] == mode
+                    and (t["patch"], t["basis"]) in exps]
+            by_threads, by_exp = {}, {}
+            for row in tsel:
+                by_threads.setdefault(int(row["threads"]), []).append(row)
+                k = (row["patch"], row["basis"])
+                by_exp[k] = min(by_exp.get(k, math.inf), float(row["us_per_round"]))
             best_n, best = min(((n, float(np.mean([float(t["us_per_round"]) for t in ts])))
                                 for n, ts in by_threads.items()), key=lambda x: x[1], default=(0, math.nan))
             errs = [abs(float(t["model_error"])) for t in tsel if int(t["threads"]) > 1]
+            shots = sum(int(r["shots"]) for r in sel)
             whole = sum(int(r["errors_whole"]) for r in sel)
             window = sum(int(r["errors_window"]) for r in sel)
             b = sum(int(r["window_only_wrong"]) for r in sel)
             c = sum(int(r["whole_only_wrong"]) for r in sel)
+            rounds = {int(r["rounds"]) for r in sel}
+            cost = cost_se = math.nan
+            s_whole = 1 - 2 * whole / shots if shots else 0.0
+            s_window = 1 - 2 * window / shots if shots else 0.0
+            if len(rounds) == 1 and whole > 0 and s_whole > 0 and s_window > 0:
+                n_rounds = rounds.pop()
+                eps_whole = (1 - s_whole ** (1 / n_rounds)) / 2
+                eps_window = (1 - s_window ** (1 / n_rounds)) / 2
+                cost = eps_window / eps_whole - 1.0
+                cost_se = math.sqrt(b + c) / shots * s_whole ** (1 / n_rounds - 1) / n_rounds / eps_whole
             out.append(dict(
-                distance=d, mode=mode, experiments=len(sel), shots=sum(int(r["shots"]) for r in sel),
+                distance=d, mode=mode, experiments=len(sel), shots=shots,
                 errors_whole=whole, errors_window=window,
                 window_vs_whole=window / whole - 1.0 if whole else math.nan,
                 z=(b - c) / math.sqrt(b + c) if b + c else 0.0,
+                eps_cost=cost, eps_cost_se=cost_se,
                 work_us_per_round=float(np.mean([float(r["work_us_per_round"]) for r in sel])),
                 whole_us_per_round=float(np.mean([float(r["whole_us_per_round"]) for r in sel])),
                 cores_minimum=max(int(r["cores_minimum"]) for r in sel),
@@ -270,22 +295,60 @@ def summarize(rows: list[dict], thread_rows: list[dict]) -> list[dict]:
                 delay_p99_us=max(float(r["delay_p99_us"]) for r in sel),
                 delay_max_us=max(float(r["delay_max_us"]) for r in sel),
                 best_threads=best_n, best_us_per_round=best,
+                keeping_up=sum(v <= cycle_us for v in by_exp.values()), measured=len(by_exp),
                 model_error_max=max(errs) if errs else math.nan))
     return out
 
 
-def table(summary: list[dict], cycle_us: float = CYCLE_US) -> str:
-    lines = [f"A round of Willow every {cycle_us} us. Windowed vs whole-shot errors on the same shots; "
-             "work = decoding per committed round.",
-             " d  mode        errors window / whole     diff     z    work/round  cores  delay p99   "
+def model_check(thread_rows: list[dict]) -> list[dict]:
+    """The scheduling model against measured wall time (model / measured - 1):
+    lowest, median and highest run per thread count, over every distance
+    (distance 0) and per distance."""
+    out = []
+    for n in sorted({int(t["threads"]) for t in thread_rows}):
+        for d in [0] + sorted({int(t["distance"]) for t in thread_rows}):
+            errs = sorted(float(t["model_error"]) for t in thread_rows
+                          if int(t["threads"]) == n and d in (0, int(t["distance"])))
+            if errs:
+                out.append(dict(threads=n, distance=d, runs=len(errs), low=errs[0],
+                                median=float(np.median(errs)), high=errs[-1]))
+    return out
+
+
+def table(summary: list[dict], cycle_us: float = CYCLE_US, check: list[dict] | None = None) -> str:
+    lines = [f"A round of Willow every {cycle_us} us. Windowed vs whole-shot decoding of the same shots; "
+             "eps cost = windowed over whole-shot logical error per round, with its standard error and z; "
+             "work = decoding per committed round; cores (model, 15% headroom) and delay p99 (model): the "
+             "highest among the experiments; measured here = wall time per round, best thread count.",
+             " d  mode        errors window / whole     eps cost              z   work/round  cores  delay p99   "
              "measured here"]
     for s in summary:
-        keeps = "keeps up" if s["best_us_per_round"] <= cycle_us else "falls behind"
+        cost = (f"{s['eps_cost'] * 100:+6.2f}% +- {s['eps_cost_se'] * 100:.2f}%  {s['z']:+5.2f}"
+                if math.isfinite(s["eps_cost"]) else "       n/a              ")
+        if s["measured"] == 0:
+            here = "not measured"
+        else:
+            if s["keeping_up"] == s["measured"] == s["experiments"]:
+                keeps = "keeps up"
+            elif s["keeping_up"] == 0 and s["measured"] == s["experiments"]:
+                keeps = "falls behind"
+            else:
+                keeps = f"{s['keeping_up']} of {s['measured']} keep up"
+            here = f"{s['best_us_per_round']:.2f} us/round on {s['best_threads']} threads, {keeps}"
         lines.append(
             f"{s['distance']:2d}  {s['mode']:10}  {s['errors_window']:8d} / {s['errors_whole']:<8d} "
-            f"{s['window_vs_whole'] * 100:+6.2f}%  {s['z']:+5.1f}  {s['work_us_per_round']:7.2f} us  "
-            f"{s['cores_needed']:5d}  {s['delay_p99_us']:7.0f} us   "
-            f"{s['best_us_per_round']:.2f} us/round on {s['best_threads']} threads, {keeps}")
+            f"{cost}  {s['work_us_per_round']:7.2f} us  "
+            f"{s['cores_needed']:5d}  {s['delay_p99_us']:7.0f} us   {here}")
+    if check:
+        distances = sorted({c["distance"] for c in check})
+        lines.append("Scheduling model against measured wall time, model / measured - 1 "
+                     "(lowest, median, highest run):")
+        lines.append("  threads  " + "".join(f"{'all' if d == 0 else f'd = {d}':^22}" for d in distances))
+        for n in sorted({c["threads"] for c in check}):
+            cells = {c["distance"]: c for c in check if c["threads"] == n}
+            lines.append(f"  {n:7d}  " + "".join(
+                f"{cells[d]['low'] * 100:+5.0f}% {cells[d]['median'] * 100:+5.0f}% {cells[d]['high'] * 100:+5.0f}%  "
+                if d in cells else " " * 22 for d in distances))
     return "\n".join(lines)
 
 
@@ -301,8 +364,8 @@ def plot(out: Path = CSV, png: Path | None = None, cycle_us: float = CYCLE_US) -
     if not rows:
         print(f"no rows in {out}: nothing to plot")
         return
-    summary = summarize(rows, thread_rows)
-    print(table(summary, cycle_us))
+    summary = summarize(rows, thread_rows, cycle_us)
+    print(table(summary, cycle_us, model_check(thread_rows)))
     png = png or out.with_suffix(".png")
     surface, ink, ink2, muted, grid = "#fcfcfb", "#0b0b0b", "#52514e", "#898781", "#e1e0d9"
     colors = {"plain": "#86b6ef", "correlated": "#123f7a"}
@@ -314,7 +377,7 @@ def plot(out: Path = CSV, png: Path | None = None, cycle_us: float = CYCLE_US) -
         a.set_facecolor(surface)
         for s in ("top", "right"):
             a.spines[s].set_visible(False)
-        a.tick_params(axis="both", length=0, colors=muted)
+        a.tick_params(axis="both", which="both", length=0, colors=muted)
         a.grid(axis="y", color=grid, linewidth=0.8, zorder=0)
 
     # left: decoding work per round of real syndromes, against the cycle
@@ -328,57 +391,74 @@ def plot(out: Path = CSV, png: Path | None = None, cycle_us: float = CYCLE_US) -
                         alpha=0.25, markersize=4, zorder=2)
         ax.plot(xs, [s["work_us_per_round"] for s in sel], "o-", color=colors[mode], linewidth=2,
                 markersize=6, zorder=3)
-        for s in sel:
+        for i, s in enumerate(sel):
             n = s["cores_needed"]
-            ax.annotate(f"{n} core{'s' if n > 1 else ''}", (s["distance"], s["work_us_per_round"]),
-                        xytext=(9, -9 if mode == "plain" else 9), textcoords="offset points",
-                        color=colors[mode], fontsize=9.5, va="top" if mode == "plain" else "bottom")
-        if sel:
-            ax.annotate(labels[mode], (xs[0], sel[0]["work_us_per_round"]), xytext=(-8, 0),
-                        textcoords="offset points", ha="right", va="center", color=colors[mode], fontsize=9.5)
+            text = f"≥ {n} core{'s' if n > 1 else ''}"  # the model's count is a lower bound
+            if i == len(sel) - 1:  # the series is named where its line ends
+                ax.annotate(f"{labels[mode]}\n{text} (model)", (s["distance"], s["work_us_per_round"]), xytext=(10, 0),
+                            textcoords="offset points", ha="left", va="center", color=colors[mode], fontsize=9.5)
+            elif mode == "plain":
+                ax.annotate(text, (s["distance"], s["work_us_per_round"]), xytext=(9, -7),
+                            textcoords="offset points", ha="left", va="top", color=colors[mode], fontsize=9.5)
+            else:
+                ax.annotate(text, (s["distance"], s["work_us_per_round"]), xytext=(-9, 7),
+                            textcoords="offset points", ha="right", va="bottom", color=colors[mode], fontsize=9.5)
     ax.axhline(cycle_us, color=ink, linewidth=1, linestyle=(0, (4, 3)), zorder=1)
-    ax.annotate(f"one core's budget: a round every {cycle_us} µs", (distances[0] - 1.5, cycle_us),
-                xytext=(0, 4), textcoords="offset points", ha="left", va="bottom", color=ink, fontsize=9.5)
     ax.set_yscale("log")
     ax.yaxis.set_major_formatter(FuncFormatter(lambda v, _: f"{v:g}"))
-    ax.yaxis.set_minor_formatter(FuncFormatter(lambda v, _: f"{v:g}" if str(v)[0] in "25" else ""))
+    ax.yaxis.set_minor_formatter(FuncFormatter(lambda v, _: f"{v:g}" if f"{v:e}"[0] in "25" else ""))
     ax.set_xticks(distances)
-    ax.set_xlim(distances[0] - 1.6, distances[-1] + 1.0)
+    ax.set_xlim(distances[0] - 1.6, distances[-1] + 2.6)
     low, high = ax.get_ylim()
     ax.set_ylim(low / 1.5, high * 1.25)
+    ax.annotate(f"one core's budget: a round every {cycle_us} µs", (ax.get_xlim()[1], cycle_us),
+                xytext=(0, 4), textcoords="offset points", ha="right", va="bottom", color=ink2, fontsize=9.5)
     ax.set_xlabel("code distance d", color=ink2)
     ax.set_ylabel("decoding work per round (µs)", color=ink2)
-    ax.set_title("Work per round, and cores that keep up", color=ink, fontsize=11.5, loc="left")
+    ax.set_title("Work per round, and the model's core count", color=ink, fontsize=11.5, loc="left")
 
     # right: the backlog at the largest distance, correlated decoding
     top = max((int(t["distance"]) for t in traces), default=None)
     sel = [t for t in traces if int(t["distance"]) == top and t["mode"] == "correlated"]
     if sel:
-        first = (sel[0]["patch"], sel[0]["basis"])
+        shown = {(t["patch"], t["basis"]) for t in sel}
+        hardest = max((r for r in rows if r["mode"] == "correlated" and (r["patch"], r["basis"]) in shown),
+                      key=lambda r: (int(r["cores_needed"]), float(r["work_us_per_round"])))
+        first = (hardest["patch"], hardest["basis"])
         sel = [t for t in sel if (t["patch"], t["basis"]) == first]
         counts = sorted({int(t["cores"]) for t in sel})
-        needed = max(int(r["cores_needed"]) for r in rows
-                     if (r["patch"], r["basis"]) == first and r["mode"] == "correlated")
+        needed = int(hardest["cores_needed"])
         shades = plt.get_cmap("Blues")(np.linspace(0.35, 1.0, len(counts)))
         ends = []
         for n, shade in zip(counts, shades):
             pts = sorted(((float(t["stream_ms"]), float(t["delay_us"])) for t in sel if int(t["cores"]) == n))
             x, y = zip(*pts)
             bx.plot(x, y, color=shade, linewidth=2 if n == needed else 1.4, zorder=3)
-            ends.append((y[-1], x[-1], f"{n} core{'s' if n > 1 else ''}", shade))
+            ends.append((y[-1], x[-1], n, shade))
         ends.sort()
-        ys = np.log10([max(y, 1e-3) for y, *_ in ends])
-        for i in range(1, len(ys)):
-            ys[i] = max(ys[i], ys[i - 1] + 0.11)
-        for (y, x, text, shade), ly in zip(ends, 10 ** ys):
-            bx.annotate(text, (x, ly), xytext=(6, 0), textcoords="offset points", va="center",
+        groups = []  # curves that end within a fifth of a decade share one label
+        for y, x, n, shade in ends:
+            if groups and math.log10(max(y, 1e-3)) - math.log10(max(groups[-1][0], 1e-3)) < 0.2:
+                groups[-1][2].append(n)
+                groups[-1][3] = shade
+            else:
+                groups.append([y, x, [n], shade])
+        for y, x, ns, shade in groups:
+            ns = sorted(ns)
+            text = (f"{ns[0]} core{'s' if ns[0] > 1 else ''}" if len(ns) == 1
+                    else ", ".join(map(str, ns[:-1])) + f" and {ns[-1]} cores")
+            bx.annotate(text, (x, y), xytext=(6, 0), textcoords="offset points", va="center",
                         color=shade, fontsize=9.5)
         bx.set_yscale("log")
-        bx.yaxis.set_major_formatter(FuncFormatter(lambda v, _: f"{v:g}"))
-        bx.set_xlim(0, max(float(t["stream_ms"]) for t in sel) * 1.16)
+        bx.yaxis.set_major_formatter(FuncFormatter(
+            lambda v, _: f"{v / 1e6:g} s" if v >= 1e6 else f"{v / 1e3:g} ms" if v >= 1e3 else f"{v:g} µs"))
+        bx.set_xlim(0, max(float(t["stream_ms"]) for t in sel) * 1.32)
         bx.set_xlabel("time into the stream (ms)", color=ink2)
-        bx.set_ylabel("delay from syndrome to correction (µs)", color=ink2)
-        bx.set_title(f"The backlog at d = {top}, correlated decoding", color=ink, fontsize=11.5, loc="left")
+        low = min(float(t["delay_us"]) for t in sel)
+        bx.set_ylim(bottom=10 ** math.floor(math.log10(low)) * 0.8)
+        bx.set_ylabel("worst delay in each stretch of the stream", color=ink2)
+        bx.set_title(f"The backlog in the model: d = {top}, correlated, {first[0]} {first[1]}", color=ink,
+                     fontsize=11.5, loc="left")
     shots = sum(int(r["timing_shots"]) for r in rows if r["mode"] == "plain")
     fig.suptitle(f"Streaming Google's Willow syndromes through backlog: a round every {cycle_us} µs, "
                  f"{len(rows) // 2} experiments, {shots:,} timed shots", color=ink, fontsize=12, x=0.01, ha="left")

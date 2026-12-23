@@ -49,6 +49,13 @@ print("logical error rate:", (decoder.decode_batch(dets) != obs).any(axis=1).mea
   Correlated Union-Find is 1 to 10% behind Google's correlated matching on
   the same noise model (d = 3 to 7), 30% faster per shot than PyMatching's,
   and Λ goes from 1.5 to 1.8 with correlations. [Details](#real-data-googles-willow-surface-code-experiments).
+- **And in real time.** The same syndromes streamed through parallel windows
+  at Willow's pace, a round every 1.1 µs. A 4-core laptop keeps up at d = 3,
+  about five times faster than the syndromes arrive, and falls behind at d = 7,
+  where the scheduling model asks for at least 5 cores (11 with
+  correlations). No cost of windowing detected for plain Union-Find at a
+  resolution of about 1%; about 1% for correlated decoding.
+  [Details](#real-time-on-real-data-would-it-keep-up-with-willow).
 
 ## New in v0.6
 
@@ -375,6 +382,50 @@ fitted per code across durations and averaged per distance as the paper does:
   correlated ones not at all: the correlations stay those of the SI1000
   model, and the two no longer match.
 
+### Real time on real data: would it keep up with Willow?
+
+![Decoding work per round of Willow syndromes against the 1.1 µs cycle at d = 3, 5, 7, and the backlog in the model at d = 7 with 1, 9, 10, 11 and 22 cores](results/google/google_stream.png)
+
+The table above decodes a whole shot at once. A decoder attached to the
+processor cannot: Willow produces a round of syndromes every 1.1 µs, and a
+decoder slower than that falls behind for good. `make google-stream` puts the
+28 experiments of 250 rounds through the real-time path, parallel windows
+that commit d rounds with d rounds of buffer and seams of d rounds: 20,000
+shots each for accuracy, 2,000 for timing, every time the best of three
+passes ([details](docs/google-data.md#streaming-would-it-keep-up)):
+
+| | d = 3 | d = 5 | d = 7 |
+|---|---|---|---|
+| Union-Find: decoding work per round | 0.61 µs | 2.13 µs | 4.04 µs |
+| Union-Find: cores by the model (lower bound) | 1 | 3 | 5 |
+| Union-Find: measured on a 4-core laptop | 0.23 µs per round, 18 of 18 experiments keep up | 0.90 µs, 6 of 8 keep up | 1.82 µs, 0 of 2 keep up |
+| Correlated, α = 0.5: decoding work per round | 1.30 µs | 4.96 µs | 10.02 µs |
+| Correlated, α = 0.5: cores by the model (lower bound) | 3 | 7 | 11 |
+| Correlated, α = 0.5: measured on a 4-core laptop | 0.49 µs, 18 of 18 keep up | 2.11 µs, 0 of 8 keep up | 4.16 µs, 0 of 2 keep up |
+
+- **Windowing: no cost detected for plain Union-Find, about 1% for
+  correlated decoding.** Logical error per round against whole-shot decoding
+  of the same shots: +0.20% ± 1.18%, +0.59% ± 0.98% and −0.50% ± 0.82% at
+  d = 3, 5, 7 for plain Union-Find, so nothing detected at a resolution of
+  about 1% (a cost up to 2.5% is not excluded). Correlated decoding:
+  +1.35% ± 0.50% at d = 5 and +0.87% ± 0.55% at d = 7. After 250 rounds the
+  error fraction is close to one half, which is what limits the resolution;
+  the shorter experiments would be a sharper test.
+- **On a laptop** (i7-8665U, 4 cores; throughput of batch decoding, not a
+  delay), four threads decode d = 3 about five times faster than Willow
+  produces syndromes, keep up at d = 5 in 6 experiments of 8 with plain
+  Union-Find, and fall behind beyond: 1.82 µs per round at d = 7.
+- **The model's core counts are lower bounds.** Where a count could be tried
+  on the laptop's 4 cores it held in 42 cases of 44; the two misses are
+  d = 5 experiments the model gives 3 cores, behind even on 4 threads. At 4
+  threads the model is 17 to 24% under the measured time (median per
+  distance), more than its 15% headroom. The counts of 5, 7 and 11 have not
+  been run on real cores.
+- **In the model**, those counts keep the delay from data complete to commit
+  under a millisecond (p99 at most 541 µs). With one core at d = 7,
+  correlated, the decoder is 3.8 s behind after 0.46 s of syndromes; with 9
+  cores it still drifts; from 10 on the delay is flat.
+
 ### Hardware (v0: 1D, unweighted)
 
 Union-Find core in VHDL, bit-exact against its golden model on 10,000+
@@ -456,7 +507,7 @@ make correlated  # correlated vs plain vs PyMatching, same shots (~15 min on 2 c
 make noise-study # the decomposition gap with CX or CZ gates, uniform or SI1000 noise (~3 min)
 make predecoder  # lazy and partial predecoders: work, accuracy, time (~10 min, idle machine)
 make google-data # decode Google's Willow surface code data, backlog vs PyMatching (needs the data, see docs)
-make google-stream # the same data through parallel windows: cores that keep up with a 1.1 µs cycle
+make google-stream # the same data through parallel windows: cores that keep up with a 1.1 µs cycle (~1 h, idle machine)
 make demo        # the browser demo at http://localhost:8000/demo/
 make compare     # PyMatching vs Union-Find sweep with sinter (long, resumable)
 make streaming   # sliding windows: accuracy, latency, backlog (a few minutes)
@@ -528,7 +579,9 @@ docs/          how the decoder works, related work, roadmap
   `make scaling` runs on a server with pinned cores ([one command, about half
   an hour](docs/server-scaling.md)). The stream replays chain
   windows measured on independent shots, an approximation of one long
-  experiment.
+  experiment. On Google's data too: the model's 3 cores at d = 5 fall short
+  on 4 real threads in two experiments of eight, and its 5, 7 and 11 cores
+  have not been run on real cores.
 - **One noise model, mostly.** The simulated numbers are for uniform
   circuit-level noise; the regularization constants in particular should be
   refitted for another model. The Google data is the exception, and there

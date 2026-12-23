@@ -118,6 +118,19 @@ Next:
       Google's shipped decoders. Union-Find is 8% behind matching at d = 7 and
       10% behind Google's correlated matching on the same model; the pipeline
       reproduces Google's own fits within 2% ([docs/google-data.md](google-data.md))
+- [x] Real data in real time: the 28 experiments of 250 rounds streamed
+      through parallel windows at Willow's 1.1 µs cycle. No cost of
+      windowing detected for plain Union-Find at a resolution of about 1%,
+      about 1% for correlated decoding; the model gives at least 1, 3 and 5
+      cores at d = 3, 5, 7 (3, 7 and 11 correlated); a 4-core laptop keeps up
+      at d = 3 and falls behind at d = 7
+      ([docs/google-data.md](google-data.md#streaming-would-it-keep-up))
+- [ ] `python/google_stream.py` on a server with 16 or more physical cores
+      (`--threads 1 2 4 5 7 8 11 16`), to run the model's 5, 7 and 11 cores
+      on real cores
+- [ ] The cost of windowing on the experiments of 50 to 110 rounds
+      (`--rounds`), where the error fraction is far from one half, for a
+      finer resolution
 - [x] Reported upstream: correlated matching on Stim's decomposition,
       [PyMatching#193](https://github.com/oscarhiggott/PyMatching/issues/193)
 - [ ] Correlated matching with the X/Z decomposition and the regularized rule
