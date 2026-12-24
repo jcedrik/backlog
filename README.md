@@ -54,8 +54,7 @@ print("logical error rate:", (decoder.decode_batch(dets) != obs).any(axis=1).mea
   at Willow's pace, a round every 1.1 µs. A 4-core laptop keeps up at d = 3,
   about five times faster than the syndromes arrive, and falls behind at d = 7,
   where the scheduling model asks for at least 5 cores (11 with
-  correlations). No cost of windowing detected for plain Union-Find at a
-  resolution of about 1%; about 1% for correlated decoding.
+  correlations). Windowing costs 0.3 to 1.2% in logical error per round.
   [Details](#real-time-on-real-data-would-it-keep-up-with-willow).
 - **Circuits without coordinates.** `detector_basis` and `circuit_layers`
   read the X or Z type and the time layer of every detector from the model
@@ -415,14 +414,13 @@ passes ([details](docs/google-data.md#streaming-would-it-keep-up)):
 | Correlated, α = 0.5: cores by the model (lower bound) | 3 | 7 | 11 |
 | Correlated, α = 0.5: measured on a 4-core laptop | 0.49 µs, 18 of 18 keep up | 2.11 µs, 0 of 8 keep up | 4.16 µs, 0 of 2 keep up |
 
-- **Windowing: no cost detected for plain Union-Find, about 1% for
-  correlated decoding.** Logical error per round against whole-shot decoding
-  of the same shots: +0.20% ± 1.18%, +0.59% ± 0.98% and −0.50% ± 0.82% at
-  d = 3, 5, 7 for plain Union-Find, so nothing detected at a resolution of
-  about 1% (a cost up to 2.5% is not excluded). Correlated decoding:
-  +1.35% ± 0.50% at d = 5 and +0.87% ± 0.55% at d = 7. After 250 rounds the
-  error fraction is close to one half, which is what limits the resolution;
-  the shorter experiments would be a sharper test.
+- **Windowing costs 0.3 to 1.2% in logical error per round.** Against
+  whole-shot decoding of the same shots, on the experiments of 50, 90 and
+  130 rounds (d = 3, 5, 7), 50,000 shots each: +0.29% ± 0.05%,
+  +1.09% ± 0.16% and +0.76% ± 0.28% for plain Union-Find, +0.95% ± 0.08%,
+  +1.22% ± 0.16% and +1.20% ± 0.28% for correlated decoding, positive in
+  every experiment. The 250-round experiments cannot see it: their error
+  fraction is close to one half and the same comparison resolves about 1%.
 - **On a laptop** (i7-8665U, 4 cores; throughput of batch decoding, not a
   delay), four threads decode d = 3 about five times faster than Willow
   produces syndromes, keep up at d = 5 in 6 experiments of 8 with plain

@@ -57,9 +57,8 @@ print("taux d'erreur logique :", (decoder.decode_batch(dets) != obs).any(axis=1)
   en parallèle, au rythme de Willow, une ronde toutes les 1,1 µs. Un portable
   à 4 cœurs suit à d = 3, environ cinq fois plus vite que les syndromes
   arrivent, et décroche à d = 7, où le modèle d'ordonnancement demande au
-  moins 5 cœurs (11 avec les corrélations). Aucun coût des fenêtres détecté
-  pour Union-Find simple à une résolution d'environ 1 % ; environ 1 % pour le
-  décodage corrélé.
+  moins 5 cœurs (11 avec les corrélations). Les fenêtres coûtent de 0,3 à
+  1,2 % d'erreur logique par ronde.
   [Détails](#temps-réel-sur-données-réelles--suivre-le-rythme-de-willow).
 - **Des circuits sans coordonnées.** `detector_basis` et `circuit_layers`
   lisent le type X ou Z et la couche de temps de chaque détecteur dans le
@@ -443,15 +442,14 @@ passes ([détails](docs/google-data.md#streaming-would-it-keep-up)) :
 | Corrélé, α = 0,5 : cœurs selon le modèle (borne inférieure) | 3 | 7 | 11 |
 | Corrélé, α = 0,5 : mesuré sur un portable à 4 cœurs | 0,49 µs, 18 sur 18 suivent | 2,11 µs, aucune sur 8 ne suit | 4,16 µs, aucune sur 2 ne suit |
 
-- **Fenêtres : aucun coût détecté pour Union-Find simple, environ 1 % pour
-  le décodage corrélé.** Erreur logique par ronde face au décodage du tirage
-  entier, sur les mêmes tirages : +0,20 % ± 1,18 %, +0,59 % ± 0,98 % et
-  −0,50 % ± 0,82 % à d = 3, 5, 7 pour Union-Find simple, donc rien de détecté
-  à une résolution d'environ 1 % (un coût jusqu'à 2,5 % n'est pas exclu).
-  Décodage corrélé : +1,35 % ± 0,50 % à d = 5 et +0,87 % ± 0,55 % à d = 7.
-  Après 250 rondes la fraction d'erreurs est proche d'un demi, et c'est ce
-  qui limite la résolution ; les expériences plus courtes seraient un test
-  plus fin.
+- **Les fenêtres coûtent de 0,3 à 1,2 % d'erreur logique par ronde.** Face
+  au décodage du tirage entier, sur les mêmes tirages, dans les expériences
+  de 50, 90 et 130 rondes (d = 3, 5, 7), 50 000 tirages chacune :
+  +0,29 % ± 0,05 %, +1,09 % ± 0,16 % et +0,76 % ± 0,28 % pour Union-Find
+  simple, +0,95 % ± 0,08 %, +1,22 % ± 0,16 % et +1,20 % ± 0,28 % pour le
+  décodage corrélé, positif dans chaque expérience. Les expériences de 250
+  rondes ne peuvent pas le voir : leur fraction d'erreurs est proche d'un
+  demi et la même comparaison résout environ 1 %.
 - **Sur un portable** (i7-8665U, 4 cœurs ; un débit de décodage par lots, pas
   un délai), quatre threads décodent d = 3 environ cinq fois plus vite que
   Willow produit les syndromes, suivent à d = 5 dans 6 expériences sur 8 avec

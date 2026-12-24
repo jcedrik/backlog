@@ -369,6 +369,23 @@ def test_stream_numbers_in_the_readmes():
             c = check[n, d]
             cell = ", ".join(f"{v * 100:+.0f}%".replace("-", "−") for v in (c["low"], c["median"], c["high"]))
             assert cell in doc, (n, d, cell)
+    # the cost of windowing on the shorter experiments, from its own CSV
+    accuracy = google_stream.read_rows(root / "results" / "google" / "google_stream_accuracy.csv")
+    costs = google_stream.accuracy_summary(accuracy)
+    assert [(c["distance"], c["rounds"], c["experiments"], c["shots"]) for c in costs] == [
+        (3, [50], 18, 900000), (3, [50], 18, 900000), (5, [90], 8, 400000), (5, [90], 8, 400000),
+        (7, [130], 2, 100000), (7, [130], 2, 100000)]
+    for plain, corr in zip(costs[::2], costs[1::2]):
+        cells = [f"{c['eps_cost'] * 100:+.2f}% ± {c['eps_cost_se'] * 100:.2f}%" for c in (plain, corr)]
+        zs = [f"{c['z']:+.2f}" for c in (plain, corr)]
+        assert (f"| {plain['distance']} | {plain['rounds'][0]} | {plain['experiments']} | {cells[0]} | {zs[0]} | "
+                f"{cells[1]} | {zs[1]} |") in doc
+        for cell in cells:
+            assert cell in en and cell.replace(".", ",").replace("%", " %") in fr, cell
+    assert all(c["eps_cost"] > 0 for c in costs)
+    low, high = min(c["eps_cost"] for c in costs), max(c["eps_cost"] for c in costs)
+    assert f"costs {low * 100:.1f} to {high * 100:.1f}% in logical error per round" in en
+    assert all(int(r["errors_window"]) > int(r["errors_whole"]) for r in accuracy)  # "positive in every experiment"
 
 
 def test_cores_for():
