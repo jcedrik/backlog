@@ -185,11 +185,20 @@ def test_rescore_google_replaces_the_shipped_rows(dataset, tmp_path):
     assert google_data.rescore_google(dataset, out, log=lambda *_: None) == again
 
 
-def test_stream(tmp_path):
+@pytest.mark.parametrize("tick_ns", [1, 100, 10**9])
+def test_stream(tmp_path, monkeypatch, tick_ns):
     """python/google_stream.py: windowed decoding of a long experiment, the work per
-    round, the cores that keep up, and the model against real threads."""
+    round, the cores that keep up, and the model against real threads.
+
+    Also on a clock that ticks every 100 ns (WSL, Windows), where a quiet window
+    is timed at zero, and on one so coarse that every window is."""
     sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "python"))
     import google_stream
+
+    timer = backlog.ParallelWindowDecoder.window_latency_ns
+    monkeypatch.setattr(backlog.ParallelWindowDecoder, "window_latency_ns",
+                        lambda self, events: timer(self, events) // tick_ns * tick_ns)
+    timed = tick_ns < 10**9
 
     root = tmp_path / "data"
     make_dataset(root, distances=(3,), rounds=(6, 30), shots=1500)
@@ -202,9 +211,9 @@ def test_stream(tmp_path):
         whole, window = int(r["errors_whole"]), int(r["errors_window"])
         assert 0 < whole < 750 and abs(window - whole) <= 0.2 * whole + 10
         assert window - whole == int(r["window_only_wrong"]) - int(r["whole_only_wrong"])
-        assert float(r["work_us_per_round"]) > 0 and float(r["whole_us_per_round"]) > 0
+        assert (float(r["work_us_per_round"]) > 0) == timed and float(r["whole_us_per_round"]) > 0
         assert 1 <= int(r["cores_minimum"]) <= int(r["cores_needed"])
-        assert 0 < float(r["utilization"]) < 1
+        assert 0 <= float(r["utilization"]) < 1 and (float(r["utilization"]) > 0) == timed
         assert float(r["delay_p50_us"]) <= float(r["delay_p99_us"]) <= float(r["delay_max_us"])
     threads = google_stream.read_rows(out.with_name("google_stream_threads.csv"))
     assert [(t["mode"], t["threads"]) for t in threads] == [
@@ -214,7 +223,9 @@ def test_stream(tmp_path):
         if t["threads"] == "1":  # the model of one thread is the measurement itself, up to timing noise
             assert -1e-9 <= float(t["model_error"]) < 1.0
     traces = google_stream.read_rows(out.with_name("google_stream_backlog.csv"))
-    assert {t["mode"] for t in traces} == {"plain", "correlated"} and all(float(t["delay_us"]) > 0 for t in traces)
+    delays = [float(t["delay_us"]) for t in traces]
+    assert {t["mode"] for t in traces} == {"plain", "correlated"}
+    assert min(delays) >= 0 and (max(delays) > 0) == timed
     # a stopped run carries on: nothing left to do here
     log = []
     assert google_stream.run(root, shots=1500, timing_shots=100, threads=[1, 2], out=out, resume=True,

@@ -304,13 +304,14 @@ not comparable with it: they come from a model fed with laptop timings.
 
 What this does not measure: the syndromes come from a file, not from a control
 system, so there is no network or readout latency, and the cores are those of
-a laptop, not of hardware next to the fridge. No delay is measured on real
-threads: the laptop column is batch throughput. The stream is made of the
-bulk windows of an experiment's shots laid end to end (the first window of a
-shot and its last two are left out), not one long run. Only the 250-round
-experiments are streamed. And the core counts come from a scheduling model
-that real threads follow to 2 threads and that is 24% under the measured time
-at 4 threads at d = 7 (median).
+a laptop, not of hardware next to the fridge. Its clock ticks every 100 ns
+under WSL, several percent of a window at d = 3 and negligible at d = 7. No
+delay is measured on real threads: the laptop column is batch throughput. The
+stream is made of the bulk windows of an experiment's shots laid end to end
+(the first window of a shot and its last two are left out), not one long run.
+Only the 250-round experiments are streamed. And the core counts come from a
+scheduling model that real threads follow to 2 threads and that is 24% under
+the measured time at 4 threads at d = 7 (median).
 
 ## Reading the numbers
 

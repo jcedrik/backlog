@@ -447,15 +447,18 @@ def plot(out: Path = CSV, png: Path | None = None, cycle_us: float = CYCLE_US) -
             ns = sorted(ns)
             text = (f"{ns[0]} core{'s' if ns[0] > 1 else ''}" if len(ns) == 1
                     else ", ".join(map(str, ns[:-1])) + f" and {ns[-1]} cores")
-            bx.annotate(text, (x, y), xytext=(6, 0), textcoords="offset points", va="center",
-                        color=shade, fontsize=9.5)
-        bx.set_yscale("log")
+            if y > 0:  # nothing to point at on a log axis otherwise
+                bx.annotate(text, (x, y), xytext=(6, 0), textcoords="offset points", va="center",
+                            color=shade, fontsize=9.5)
+        # a window quicker than a tick of the clock is timed at zero, and so is its delay
+        low = min((float(t["delay_us"]) for t in sel if float(t["delay_us"]) > 0), default=None)
+        if low is not None:
+            bx.set_yscale("log")
+            bx.set_ylim(bottom=10 ** math.floor(math.log10(low)) * 0.8)
         bx.yaxis.set_major_formatter(FuncFormatter(
             lambda v, _: f"{v / 1e6:g} s" if v >= 1e6 else f"{v / 1e3:g} ms" if v >= 1e3 else f"{v:g} µs"))
         bx.set_xlim(0, max(float(t["stream_ms"]) for t in sel) * 1.32)
         bx.set_xlabel("time into the stream (ms)", color=ink2)
-        low = min(float(t["delay_us"]) for t in sel)
-        bx.set_ylim(bottom=10 ** math.floor(math.log10(low)) * 0.8)
         bx.set_ylabel("worst delay in each stretch of the stream", color=ink2)
         bx.set_title(f"The backlog in the model: d = {top}, correlated, {first[0]} {first[1]}", color=ink,
                      fontsize=11.5, loc="left")
