@@ -1,5 +1,18 @@
 # Changelog
 
+## Unreleased
+
+- `python/google_stream.py --accuracy` and `make google-stream-accuracy`: the
+  cost of windowing where it shows best. Per distance, the shortest
+  experiment of Google's dataset that still holds 8 window periods, every
+  shot, no timing: after 250 rounds the error fraction is close to one half
+  and the comparison loses its resolution. Measured on 50, 90 and 130 rounds
+  (d = 3, 5, 7): windowing raises the logical error per round, relative to
+  whole-shot decoding, by +0.29% ± 0.05%, +1.09% ± 0.16% and +0.76% ± 0.28%
+  for plain Union-Find, and by +0.95% ± 0.08%, +1.22% ± 0.16% and
+  +1.20% ± 0.28% for correlated decoding. The 250-round run had detected
+  none for plain Union-Find, with standard errors of 0.8 to 1.2%.
+
 ## 0.7.0 (2026-12-24)
 
 - `python/google_stream.py` and `make google-stream`: the 250-round

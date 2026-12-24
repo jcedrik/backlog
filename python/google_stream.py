@@ -29,11 +29,14 @@ threads    Is the model right? Wall time per shot with 1, 2, 4, ... threads
     python python/google_stream.py data/google          # on an idle machine
     python python/google_stream.py data/google --resume # carry on a stopped run
     python python/google_stream.py --plot
+    python python/google_stream.py data/google --accuracy   # the cost of windowing alone, on the
+                                                            # shorter experiments (about 15 minutes)
 
 Results: results/google/google_stream.csv (one row per experiment and mode),
 google_stream_threads.csv (one per thread count), google_stream_backlog.csv
-(delay traces at the largest distance) and google_stream.png. Timing wants an
-idle machine; the accuracy columns do not care.
+(delay traces at the largest distance) and google_stream.png; --accuracy
+writes google_stream_accuracy.csv. Timing wants an idle machine; the accuracy
+columns do not care.
 """
 from __future__ import annotations
 
@@ -65,6 +68,12 @@ FIELDS = ["patch", "distance", "basis", "rounds", "layers", "mode", "commit", "b
 THREAD_FIELDS = ["patch", "distance", "basis", "rounds", "mode", "threads", "wall_us_per_shot",
                  "us_per_round", "model_us_per_shot", "model_error"]
 BACKLOG_FIELDS = ["patch", "distance", "basis", "mode", "cores", "stream_ms", "delay_us"]
+ACCURACY_CSV = RESULTS / "google_stream_accuracy.csv"
+ACCURACY_FIELDS = FIELDS[:FIELDS.index("timing_shots")]
+# The accuracy run takes experiments of at least this many window periods: the
+# windows at the two ends of a shot are not bulk windows, and 8 keeps them a
+# minority while the error fraction stays far from one half.
+PERIODS = 8
 
 
 def key(row) -> tuple:
@@ -103,12 +112,13 @@ def cores_for(work_us: float, period_rounds: int, cycle_us: float) -> tuple[int,
             max(1, math.ceil(work_us * (1 + HEADROOM) / capacity)))
 
 
-def stream_experiment(exp, *, shots, timing_shots, threads, cycle_us, traces, shape=(1.0, 1.0, 1.0), log=print):
-    """Rows for one experiment: (main rows, thread rows, backlog trace rows)."""
+def prepare(exp, shots, shape=(1.0, 1.0, 1.0), log=print):
+    """What both runs need from an experiment, or None when it cannot be windowed:
+    (edges, correlations, layers, (commit, buffer, seam), layer count, events, observable flips)."""
     _, noisy, events, obs = load(exp, shots)
     if noisy is None:
         log(f"  {exp.path}: no circuit_noisy*.stim, skipped")
-        return [], [], []
+        return None
     d = exp.distance
     dem_split, _ = split_by_basis(si1000_dem(noisy))
     edges = dem_to_edges(dem_split)
@@ -124,7 +134,26 @@ def stream_experiment(exp, *, shots, timing_shots, threads, cycle_us, traces, sh
     num_layers = int(layers.max()) + 1
     if num_layers < 4 * (commit + seam):
         log(f"  {exp.patch} {exp.basis} r{exp.rounds}: too short for a stream of windows, skipped")
+        return None
+    return edges, corr, layers, (commit, buffer, seam), num_layers, events, obs
+
+
+def errors(whole, window, events, obs) -> dict:
+    """Whole-shot and windowed decoding of the same shots, paired."""
+    bad_whole = (whole.decode_batch_bit_packed(events)[:, 0] & 1).astype(bool) != obs
+    bad_window = (window.decode_batch_bit_packed(events)[:, 0] & 1).astype(bool) != obs
+    return dict(shots=len(obs), errors_whole=int(bad_whole.sum()), errors_window=int(bad_window.sum()),
+                window_only_wrong=int((bad_window & ~bad_whole).sum()),
+                whole_only_wrong=int((bad_whole & ~bad_window).sum()))
+
+
+def stream_experiment(exp, *, shots, timing_shots, threads, cycle_us, traces, shape=(1.0, 1.0, 1.0), log=print):
+    """Rows for one experiment: (main rows, thread rows, backlog trace rows)."""
+    ready = prepare(exp, shots, shape, log)
+    if ready is None:
         return [], [], []
+    edges, corr, layers, (commit, buffer, seam), num_layers, events, obs = ready
+    d = exp.distance
     timing = np.ascontiguousarray(events[:timing_shots])
     base = dict(patch=exp.patch, distance=d, basis=exp.basis, rounds=exp.rounds, layers=num_layers)
     rows, thread_rows, trace_rows = [], [], []
@@ -135,10 +164,7 @@ def stream_experiment(exp, *, shots, timing_shots, threads, cycle_us, traces, sh
                                                    threads=n, **kw) for n in threads}
         one = window[1]
         # accuracy, on every shot
-        want = obs
-        got_whole = (whole.decode_batch_bit_packed(events)[:, 0] & 1).astype(bool)
-        got_window = (one.decode_batch_bit_packed(events)[:, 0] & 1).astype(bool)
-        bad_whole, bad_window = got_whole != want, got_window != want
+        counts = errors(whole, one, events, obs)
         # timing: interleaved passes, best of REPS per shot (the same syndromes
         # cost the same work every time, so the minimum only strips noise)
         for dec in window.values():
@@ -173,10 +199,7 @@ def stream_experiment(exp, *, shots, timing_shots, threads, cycle_us, traces, sh
         minimum, needed = cores_for(per_period, period, cycle_us)
         _, delay = simulate_stream(cores, seams, needed, commit, buffer, seam, cycle_us)
         rows.append(dict(
-            base, mode=mode, commit=commit, buffer=buffer, seam=seam, shots=len(obs),
-            errors_whole=int(bad_whole.sum()), errors_window=int(bad_window.sum()),
-            window_only_wrong=int((bad_window & ~bad_whole).sum()),
-            whole_only_wrong=int((bad_whole & ~bad_window).sum()),
+            base, mode=mode, commit=commit, buffer=buffer, seam=seam, **counts,
             timing_shots=len(timing), whole_us_per_round=float(whole_us.mean() / exp.rounds),
             work_us_per_round=per_period / period, cores_minimum=minimum, cores_needed=needed,
             utilization=per_period / (needed * period * cycle_us),
@@ -239,10 +262,96 @@ def run(root: Path, *, patches=None, bases=None, rounds=None, shots=20000, timin
     return read_rows(out)
 
 
+# ----------------------------------------------------------- accuracy run
+
+def accuracy_lengths(exps, shape=(1.0, 1.0, 1.0), periods: int = PERIODS) -> dict[int, int]:
+    """Per distance, the shortest experiment with at least `periods` window
+    periods. The paired comparison is sharpest when the error fraction is far
+    from one half, so short experiments beat long ones, as long as they still
+    hold a stream of windows."""
+    out = {}
+    for d in sorted({e.distance for e in exps}):
+        commit, _, seam = (max(1, math.ceil(x * d)) for x in shape)
+        fit = [e.rounds for e in exps if e.distance == d and e.rounds + 1 >= periods * (commit + seam)]
+        if fit:
+            out[d] = min(fit)
+    return out
+
+
+def run_accuracy(root: Path, *, patches=None, bases=None, shots=50000, shape=(1.0, 1.0, 1.0),
+                 periods=PERIODS, resume=False, out=ACCURACY_CSV, log=print) -> list[dict]:
+    """Windowed against whole-shot decoding where it shows best: no timing, every shot."""
+    exps = discover(root, patches, bases, None)
+    if not exps:
+        raise SystemExit(f"no experiments under {root}")
+    lengths = accuracy_lengths(exps, shape, periods)
+    exps = [e for e in exps if lengths.get(e.distance) == e.rounds]
+    if not exps:
+        raise SystemExit(f"no experiment under {root} holds {periods} window periods")
+    log(f"{len(exps)} experiments under {root}; rounds per distance {lengths}")
+    rows = []
+    if resume:
+        done = {}
+        for r in read_rows(out):
+            done.setdefault(key(r), set()).add(r["mode"])
+        complete = {k for k, modes in done.items() if set(MODES) <= modes}
+        rows = [r for r in read_rows(out) if key(r) in complete]
+        exps = [e for e in exps if (e.patch, e.basis, e.rounds) not in complete]
+        log(f"{len(complete)} experiments already in {out}, {len(exps)} to go")
+    wrote = False
+    for exp in exps:
+        ready = prepare(exp, shots, shape, log)
+        if ready is None:
+            continue
+        edges, corr, layers, (commit, buffer, seam), num_layers, events, obs = ready
+        for mode in MODES:
+            kw = dict(correlations=corr, alpha=ALPHA_REG) if mode == "correlated" else {}
+            whole = backlog.UnionFindDecoder(edges, **kw)
+            window = backlog.ParallelWindowDecoder(edges, layers, commit=commit, buffer=buffer, seam=seam,
+                                                   threads=max(1, (os.cpu_count() or 2) // 2), **kw)
+            r = dict(patch=exp.patch, distance=exp.distance, basis=exp.basis, rounds=exp.rounds,
+                     layers=num_layers, mode=mode, commit=commit, buffer=buffer, seam=seam,
+                     **errors(whole, window, events, obs))
+            rows.append(r)
+            log(f"  {exp.patch} {exp.basis} r{exp.rounds} {mode:10} window {r['errors_window']}/{r['shots']} "
+                f"vs whole {r['errors_whole']}  (only window wrong {r['window_only_wrong']}, "
+                f"only whole wrong {r['whole_only_wrong']})")
+        write_rows(out, ACCURACY_FIELDS, rows)
+        wrote = True
+    if wrote:
+        log(f"wrote {out}")
+    return read_rows(out) if rows else []
+
+
+def accuracy_summary(rows: list[dict]) -> list[dict]:
+    """One line per distance and mode: the cost of windowing per round."""
+    out = []
+    for d in sorted({int(r["distance"]) for r in rows}):
+        for mode in MODES:
+            sel = [r for r in rows if int(r["distance"]) == d and r["mode"] == mode]
+            if sel:
+                out.append(dict(distance=d, mode=mode, experiments=len(sel),
+                                rounds=sorted({int(r["rounds"]) for r in sel}), **windowing_cost(sel)))
+    return out
+
+
+def accuracy_table(summary: list[dict]) -> str:
+    lines = ["Windowed vs whole-shot decoding of the same shots; eps cost = windowed over whole-shot logical "
+             "error per round, with its standard error and z.",
+             " d  mode        rounds  experiments     shots   errors window / whole     eps cost              z"]
+    for s in summary:
+        cost = (f"{s['eps_cost'] * 100:+6.2f}% +- {s['eps_cost_se'] * 100:.2f}%  {s['z']:+5.2f}"
+                if math.isfinite(s["eps_cost"]) else "       n/a              ")
+        lines.append(f"{s['distance']:2d}  {s['mode']:10}  {','.join(map(str, s['rounds'])):>6}  "
+                     f"{s['experiments']:11d}  {s['shots']:8d}  {s['errors_window']:8d} / {s['errors_whole']:<8d} "
+                     f"{cost}")
+    return "\n".join(lines)
+
+
 # ---------------------------------------------------------------- analysis
 
-def summarize(rows: list[dict], thread_rows: list[dict], cycle_us: float = CYCLE_US) -> list[dict]:
-    """One line per distance and mode, over its experiments.
+def windowing_cost(sel: list[dict]) -> dict:
+    """Windowed against whole-shot decoding over experiments of one length, pooled.
 
     After hundreds of rounds the error fraction P sits close to one half, where
     counts barely move whatever the decoder does, so the cost of windowing is
@@ -250,6 +359,28 @@ def summarize(rows: list[dict], thread_rows: list[dict], cycle_us: float = CYCLE
     over whole-shot. Its standard error comes from the shots only one of the
     two gets wrong (the others cancel in a paired comparison).
     """
+    shots = sum(int(r["shots"]) for r in sel)
+    whole = sum(int(r["errors_whole"]) for r in sel)
+    window = sum(int(r["errors_window"]) for r in sel)
+    b = sum(int(r["window_only_wrong"]) for r in sel)
+    c = sum(int(r["whole_only_wrong"]) for r in sel)
+    rounds = {int(r["rounds"]) for r in sel}
+    cost = cost_se = math.nan
+    s_whole = 1 - 2 * whole / shots if shots else 0.0
+    s_window = 1 - 2 * window / shots if shots else 0.0
+    if len(rounds) == 1 and whole > 0 and s_whole > 0 and s_window > 0:
+        n_rounds = rounds.pop()
+        eps_whole = (1 - s_whole ** (1 / n_rounds)) / 2
+        eps_window = (1 - s_window ** (1 / n_rounds)) / 2
+        cost = eps_window / eps_whole - 1.0
+        cost_se = math.sqrt(b + c) / shots * s_whole ** (1 / n_rounds - 1) / n_rounds / eps_whole
+    return dict(shots=shots, errors_whole=whole, errors_window=window,
+                window_vs_whole=window / whole - 1.0 if whole else math.nan,
+                z=(b - c) / math.sqrt(b + c) if b + c else 0.0, eps_cost=cost, eps_cost_se=cost_se)
+
+
+def summarize(rows: list[dict], thread_rows: list[dict], cycle_us: float = CYCLE_US) -> list[dict]:
+    """One line per distance and mode, over its experiments (see windowing_cost)."""
     out = []
     for d in sorted({int(r["distance"]) for r in rows}):
         for mode in MODES:
@@ -267,27 +398,8 @@ def summarize(rows: list[dict], thread_rows: list[dict], cycle_us: float = CYCLE
             best_n, best = min(((n, float(np.mean([float(t["us_per_round"]) for t in ts])))
                                 for n, ts in by_threads.items()), key=lambda x: x[1], default=(0, math.nan))
             errs = [abs(float(t["model_error"])) for t in tsel if int(t["threads"]) > 1]
-            shots = sum(int(r["shots"]) for r in sel)
-            whole = sum(int(r["errors_whole"]) for r in sel)
-            window = sum(int(r["errors_window"]) for r in sel)
-            b = sum(int(r["window_only_wrong"]) for r in sel)
-            c = sum(int(r["whole_only_wrong"]) for r in sel)
-            rounds = {int(r["rounds"]) for r in sel}
-            cost = cost_se = math.nan
-            s_whole = 1 - 2 * whole / shots if shots else 0.0
-            s_window = 1 - 2 * window / shots if shots else 0.0
-            if len(rounds) == 1 and whole > 0 and s_whole > 0 and s_window > 0:
-                n_rounds = rounds.pop()
-                eps_whole = (1 - s_whole ** (1 / n_rounds)) / 2
-                eps_window = (1 - s_window ** (1 / n_rounds)) / 2
-                cost = eps_window / eps_whole - 1.0
-                cost_se = math.sqrt(b + c) / shots * s_whole ** (1 / n_rounds - 1) / n_rounds / eps_whole
             out.append(dict(
-                distance=d, mode=mode, experiments=len(sel), shots=shots,
-                errors_whole=whole, errors_window=window,
-                window_vs_whole=window / whole - 1.0 if whole else math.nan,
-                z=(b - c) / math.sqrt(b + c) if b + c else 0.0,
-                eps_cost=cost, eps_cost_se=cost_se,
+                distance=d, mode=mode, experiments=len(sel), **windowing_cost(sel),
                 work_us_per_round=float(np.mean([float(r["work_us_per_round"]) for r in sel])),
                 whole_us_per_round=float(np.mean([float(r["whole_us_per_round"]) for r in sel])),
                 cores_minimum=max(int(r["cores_minimum"]) for r in sel),
@@ -474,11 +586,11 @@ def plot(out: Path = CSV, png: Path | None = None, cycle_us: float = CYCLE_US) -
 def main() -> None:
     ap = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
     ap.add_argument("root", nargs="?", help="unzipped dataset folder (holds the d*_at_q* patches)")
-    ap.add_argument("--out", default=str(CSV), help=f"CSV to write (default {CSV})")
+    ap.add_argument("--out", help=f"CSV to write (default {CSV})")
     ap.add_argument("--patches", nargs="*", help="only these patches, e.g. d7_at_q6_7")
     ap.add_argument("--bases", nargs="*", help="only these bases, X or Z")
     ap.add_argument("--rounds", type=int, help="experiment length to stream (default: the longest)")
-    ap.add_argument("--shots", type=int, default=20000, help="shots per experiment for the accuracy columns")
+    ap.add_argument("--shots", type=int, help="shots per experiment for the accuracy columns (default 20000)")
     ap.add_argument("--timing-shots", type=int, default=2000, help="shots per experiment for the timing")
     ap.add_argument("--threads", nargs="*", type=int, help="thread counts to measure (default 1, 2, 4, ... all)")
     ap.add_argument("--cycle-us", type=float, default=CYCLE_US, help="time between rounds, in microseconds")
@@ -486,15 +598,33 @@ def main() -> None:
                     help="rounds a core window commits, its buffer on each side and the seam, in units of d "
                          "(default 1 1 1)")
     ap.add_argument("--resume", action="store_true", help="keep the experiments already in --out")
+    ap.add_argument("--accuracy", action="store_true",
+                    help="only the cost of windowing, where it shows best: per distance the shortest experiment "
+                         f"of at least --periods window periods, no timing, 50,000 shots unless --shots is given "
+                         f"(default CSV {ACCURACY_CSV.name}); with --plot, print its table")
+    ap.add_argument("--periods", type=int, default=PERIODS,
+                    help=f"window periods an experiment must hold for --accuracy (default {PERIODS})")
     ap.add_argument("--plot", action="store_true", help="draw the figure and print the table from --out")
     args = ap.parse_args()
-    out = Path(args.out)
+    if args.accuracy:
+        if args.rounds is not None or args.threads is not None:
+            ap.error("--accuracy picks its own experiment lengths and measures no timing: "
+                     "drop --rounds and --threads (see --periods)")
+        out = Path(args.out or ACCURACY_CSV)
+        if not args.plot:
+            if not args.root:
+                ap.error("give the dataset folder, or --plot")
+            run_accuracy(Path(args.root), patches=args.patches, bases=args.bases, shots=args.shots or 50000,
+                         shape=tuple(args.window), periods=args.periods, resume=args.resume, out=out)
+        print(accuracy_table(accuracy_summary(read_rows(out))))
+        return
+    out = Path(args.out or CSV)
     if args.plot:
         plot(out, cycle_us=args.cycle_us)
         return
     if not args.root:
         ap.error("give the dataset folder, or --plot")
-    run(Path(args.root), patches=args.patches, bases=args.bases, rounds=args.rounds, shots=args.shots,
+    run(Path(args.root), patches=args.patches, bases=args.bases, rounds=args.rounds, shots=args.shots or 20000,
         timing_shots=args.timing_shots, threads=args.threads, cycle_us=args.cycle_us,
         shape=tuple(args.window), resume=args.resume, out=out)
     plot(out, cycle_us=args.cycle_us)

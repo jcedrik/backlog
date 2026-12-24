@@ -57,9 +57,8 @@ print("taux d'erreur logique :", (decoder.decode_batch(dets) != obs).any(axis=1)
   en parallèle, au rythme de Willow, une ronde toutes les 1,1 µs. Un portable
   à 4 cœurs suit à d = 3, environ cinq fois plus vite que les syndromes
   arrivent, et décroche à d = 7, où le modèle d'ordonnancement demande au
-  moins 5 cœurs (11 avec les corrélations). Aucun coût des fenêtres détecté
-  pour Union-Find simple à une résolution d'environ 1 % ; environ 1 % pour le
-  décodage corrélé.
+  moins 5 cœurs (11 avec les corrélations). Les fenêtres augmentent l'erreur
+  logique par ronde d'environ 1 % (0,3 % pour Union-Find simple à d = 3).
   [Détails](#temps-réel-sur-données-réelles--suivre-le-rythme-de-willow).
 - **Des circuits sans coordonnées.** `detector_basis` et `circuit_layers`
   lisent le type X ou Z et la couche de temps de chaque détecteur dans le
@@ -278,7 +277,7 @@ buffer de d de chaque côté) en parallèle, et chaque couture entre deux
 fenêtres cœur dès que les deux ont commité
 ([fonctionnement](docs/decoder.md#8-parallel-windows-more-cores-no-backlog)).
 
-- **En haut à gauche : aucune précision perdue.** 0,8 à 1,3 % plus d'erreurs
+- **En haut à gauche : environ 1 % de précision.** 0,8 à 1,3 % plus d'erreurs
   logiques que le décodage entier sur les mêmes tirages, comme les fenêtres
   glissantes.
 - **En haut à droite : accélération réelle.** 2 threads vont 1,54 à 1,79 fois
@@ -443,15 +442,15 @@ passes ([détails](docs/google-data.md#streaming-would-it-keep-up)) :
 | Corrélé, α = 0,5 : cœurs selon le modèle (borne inférieure) | 3 | 7 | 11 |
 | Corrélé, α = 0,5 : mesuré sur un portable à 4 cœurs | 0,49 µs, 18 sur 18 suivent | 2,11 µs, aucune sur 8 ne suit | 4,16 µs, aucune sur 2 ne suit |
 
-- **Fenêtres : aucun coût détecté pour Union-Find simple, environ 1 % pour
-  le décodage corrélé.** Erreur logique par ronde face au décodage du tirage
-  entier, sur les mêmes tirages : +0,20 % ± 1,18 %, +0,59 % ± 0,98 % et
-  −0,50 % ± 0,82 % à d = 3, 5, 7 pour Union-Find simple, donc rien de détecté
-  à une résolution d'environ 1 % (un coût jusqu'à 2,5 % n'est pas exclu).
-  Décodage corrélé : +1,35 % ± 0,50 % à d = 5 et +0,87 % ± 0,55 % à d = 7.
-  Après 250 rondes la fraction d'erreurs est proche d'un demi, et c'est ce
-  qui limite la résolution ; les expériences plus courtes seraient un test
-  plus fin.
+- **Les fenêtres augmentent l'erreur logique par ronde d'environ 1 %.** En
+  relatif, face au décodage du tirage entier sur les mêmes tirages, dans les
+  expériences de 50, 90 et 130 rondes (d = 3, 5, 7), 50 000 tirages
+  chacune : +0,29 % ± 0,05 %, +1,09 % ± 0,16 % et +0,76 % ± 0,28 % pour
+  Union-Find simple, +0,95 % ± 0,08 %, +1,22 % ± 0,16 % et +1,20 % ± 0,28 %
+  pour le décodage corrélé, avec plus d'erreurs dans chaque expérience. Le ±
+  porte sur les tirages ; d = 7 est un seul patch. Les expériences de 250
+  rondes résolvent mal cet écart : leur fraction d'erreurs est proche d'un
+  demi et la même comparaison a des erreurs types de 0,5 à 1,2 %.
 - **Sur un portable** (i7-8665U, 4 cœurs ; un débit de décodage par lots, pas
   un délai), quatre threads décodent d = 3 environ cinq fois plus vite que
   Willow produit les syndromes, suivent à d = 5 dans 6 expériences sur 8 avec
@@ -551,6 +550,7 @@ make noise-study # l'écart de décomposition avec portes CX ou CZ, bruit unifor
 make predecoder  # prédécodeurs paresseux et partiel : travail, exactitude, temps (~10 min)
 make google-data # décode les données Willow de Google, backlog contre PyMatching (voir docs)
 make google-stream # les mêmes données en fenêtres parallèles : les cœurs qui suivent un cycle de 1,1 µs (~1 h, machine au repos)
+make google-stream-accuracy # ce que les fenêtres coûtent en erreur logique, sur les expériences plus courtes (~15 min)
 make demo        # la démo dans le navigateur, sur http://localhost:8000/demo/
 make compare     # balayage PyMatching contre Union-Find avec sinter (long, reprenable)
 make streaming   # fenêtres glissantes : précision, latence, backlog (quelques minutes)

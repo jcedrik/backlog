@@ -263,7 +263,7 @@ no data race reported. A unit test pins down the open past: an error just
 below a core window must still be matched through it.
 
 **What it costs and what it buys.** With C = B = G = d, every round is
-decoded about twice, as with sliding windows, and accuracy is the same: on
+decoded about twice, as with sliding windows, and accuracy costs the same: on
 the same shots, 0.8 to 1.3% more logical errors than whole-shot decoding
 (d = 3 to 9, p = 0.5%). On this 2-core machine, 2 threads are 1.54 to 1.79
 times faster than one (d = 5 to 17); before seams stopped waiting for every
