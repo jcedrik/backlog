@@ -221,14 +221,17 @@ How to read the columns:
 
 What the numbers say:
 
-- **Windowing costs 0.3 to 1.2% in logical error per round.** The 250-round
-  column above cannot see it: after 250 rounds the error fraction, pooled per
-  distance, is between 34% and 49%, close to a coin flip, where counts hardly
-  move whatever the decoder does (177,844 errors against 177,825 at d = 3),
-  and that column resolves about 1%. So the cost is measured apart
-  (`make google-stream-accuracy`) where it shows best: per distance, the
-  shortest experiment that still holds 8 window periods, all 50,000 shots,
-  windowed against whole-shot decoding of the same shots.
+- **Windowing raises the logical error per round by about 1%.** That is
+  relative to whole-shot decoding: ε goes from 0.80% to 0.81% for plain
+  Union-Find at d = 5, not to 1.8%. The 250-round column above resolves it
+  poorly: after 250 rounds the error fraction, pooled per distance, is
+  between 34% and 49%, close to a coin flip, where counts hardly move
+  whatever the decoder does (177,844 errors against 177,825 at d = 3), and
+  its standard errors are 0.5 to 1.2%. So the cost is measured apart
+  (`make google-stream-accuracy`, in
+  `results/google/google_stream_accuracy.csv`) where it shows best: per
+  distance, the shortest experiment that still holds 8 window periods, all
+  50,000 shots, windowed against whole-shot decoding of the same shots.
 
   | d | Rounds | Experiments | Union-Find | z | Correlated, α = 0.5 | z |
   |---|---|---|---|---|---|---|
@@ -236,16 +239,23 @@ What the numbers say:
   | 5 | 90 | 8 | +1.09% ± 0.16% | +6.74 | +1.22% ± 0.16% | +7.81 |
   | 7 | 130 | 2 | +0.76% ± 0.28% | +2.65 | +1.20% ± 0.28% | +4.29 |
 
-  The cost is positive in every experiment, for both decoders, and of the
-  size these windows cost on simulated noise (0.8 to 1.3%). Correlated
-  decoding pays more than plain Union-Find at d = 3; at d = 5 and 7 the two
-  are not told apart. From patch to patch it goes from 0.0% to 0.6% for
-  plain Union-Find at d = 3 and from 0.3% to 2.1% for correlated decoding.
-  The 250-round column agrees within 1.7 standard errors. The cost is per
-  round, from 1 − 2P = (1 − 2ε)^rounds on the pooled shots; averaging the
-  experiments one by one, weighted by their errors, gives the same numbers
-  to 0.01%. One limit: these shots are short, and the windows at their two
-  ends are not bulk windows, so a long stream may pay a little differently.
+  Windowed decoding makes more errors than whole-shot decoding in every
+  experiment, for both decoders. The cost is at or below what these windows
+  cost on simulated noise (0.8 to 1.3% more logical errors); plain Union-Find
+  at d = 3 pays clearly less, 0.3%. Correlated decoding pays more than plain
+  Union-Find at d = 3; at d = 5 and 7 the two are not told apart. The ± is
+  over the shots of these experiments, not over patches, and d = 7 is a
+  single patch. From experiment to experiment the estimates go from 0.0% to
+  0.6% for plain Union-Find at d = 3, which is what shot noise alone gives
+  (χ² = 11.3 on 17 degrees of freedom), and from 0.3% to 2.1% for correlated
+  decoding, a little more than shot noise (χ² = 28.9 on 17). The 250-round
+  column agrees within 1.7 standard errors. The cost is per round, from
+  1 − 2P = (1 − 2ε)^rounds on the pooled shots; an inverse-variance weighted
+  average of the experiments one by one gives the same numbers within 0.02%.
+  Why 8 periods: the windows at the two ends of a shot are not bulk windows,
+  and 8 keeps them a minority while the error fraction stays far from one
+  half (22% to 42% here). The length was set before the run. A long stream
+  may still pay a little differently.
 - **Work.** A round of Willow syndromes takes 0.61 µs of decoding at d = 3,
   2.13 µs at d = 5 and 4.04 µs at d = 7; correlated decoding takes 2.2 to 2.5
   times that. Windows redo the rounds of their buffers, so this is 1.6 to 2.3

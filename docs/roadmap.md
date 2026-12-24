@@ -27,8 +27,8 @@ Done:
       sinter command line included
 - [x] Streaming: sliding windows (commit, buffer), windows with the same
       structure share one decoder, per-window latency measured in C++
-- [x] Windowed accuracy matches whole-shot decoding once the buffer is d
-      rounds (at most 2.3% more logical errors, same shots)
+- [x] Windowed accuracy stays close to whole-shot decoding once the buffer
+      is d rounds (at most 2.3% more logical errors, same shots)
 - [x] Backlog measured: one core keeps up with 1 µs rounds to d = 9 at
       p = 0.1% and to d = 5 at p = 0.3%, and falls behind beyond
 - [x] Parallel windows (Skoric et al. 2023, Tan et al. 2023): core windows,
@@ -128,7 +128,8 @@ Next:
       on real cores
 - [x] The cost of windowing on the shorter experiments (50, 90 and 130
       rounds at d = 3, 5, 7), where the error fraction is far from one half:
-      0.3 to 1.2% in logical error per round, positive in every experiment
+      windowing raises the logical error per round by about 1% (0.3% for
+      plain Union-Find at d = 3), in every experiment
 - [x] Reported upstream: correlated matching on Stim's decomposition,
       [PyMatching#193](https://github.com/oscarhiggott/PyMatching/issues/193)
 - [ ] Correlated matching with the X/Z decomposition and the regularized rule

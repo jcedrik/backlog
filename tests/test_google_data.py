@@ -286,6 +286,34 @@ def test_stream_accuracy(tmp_path):
     assert text.count("+-") == 4 and "correlated" in text
 
 
+def test_stream_accuracy_command(tmp_path, monkeypatch, capsys):
+    """The command line of --accuracy: the table of a CSV, nothing to run, and options it has no use for."""
+    sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "python"))
+    import google_stream
+
+    out = tmp_path / "accuracy.csv"
+    google_stream.write_rows(out, google_stream.ACCURACY_FIELDS, [
+        dict(patch="a", distance=3, basis="X", rounds=50, layers=51, mode=mode, commit=3, buffer=3, seam=3,
+             shots=10000, errors_whole=2000, errors_window=2100, window_only_wrong=300, whole_only_wrong=200)
+        for mode in google_stream.MODES])
+    monkeypatch.setattr(sys, "argv", ["google_stream.py", "--accuracy", "--plot", "--out", str(out)])
+    google_stream.main()
+    text = capsys.readouterr().out
+    assert text.count("+-") == 2 and " 3  plain           50            1     10000" in text
+    for extra in (["--rounds", "50"], ["--threads", "2"]):
+        monkeypatch.setattr(sys, "argv", ["google_stream.py", "--accuracy", "--plot", "--out", str(out), *extra])
+        with pytest.raises(SystemExit):
+            google_stream.main()
+    capsys.readouterr()
+    # a dataset with nothing long enough: say so, write nothing, print no table of an older file
+    root = tmp_path / "data"
+    make_dataset(root, distances=(3,), rounds=(6,), shots=200)
+    monkeypatch.setattr(sys, "argv", ["google_stream.py", str(root), "--accuracy", "--out", str(tmp_path / "none.csv")])
+    with pytest.raises(SystemExit, match="holds 8 window periods"):
+        google_stream.main()
+    assert not (tmp_path / "none.csv").exists() and "eps cost" not in capsys.readouterr().out
+
+
 def _stream_row(patch, whole, window, only_window, only_whole, shots=10000):
     return dict(patch=patch, distance="5", basis="X", rounds="100", mode="plain", shots=str(shots),
                 errors_whole=str(whole), errors_window=str(window), window_only_wrong=str(only_window),
@@ -347,8 +375,9 @@ def test_stream_numbers_in_the_readmes():
     if not rows:
         pytest.skip("no shipped stream results")
     summary = google_stream.summarize(rows, threads)
-    en, fr, doc = (" ".join((root / name).read_text(encoding="utf-8").split())  # whatever the line breaks
-                   for name in ("README.md", "README.fr.md", "docs/google-data.md"))
+    en, fr, doc, changelog, roadmap = (
+        " ".join((root / name).read_text(encoding="utf-8").split())  # whatever the line breaks
+        for name in ("README.md", "README.fr.md", "docs/google-data.md", "CHANGELOG.md", "docs/roadmap.md"))
     for s in summary:
         work = f"{s['work_us_per_round']:.2f} µs"
         best = f"{s['best_us_per_round']:.2f} µs"
@@ -382,10 +411,45 @@ def test_stream_numbers_in_the_readmes():
                 f"{cells[1]} | {zs[1]} |") in doc
         for cell in cells:
             assert cell in en and cell.replace(".", ",").replace("%", " %") in fr, cell
-    assert all(c["eps_cost"] > 0 for c in costs)
-    low, high = min(c["eps_cost"] for c in costs), max(c["eps_cost"] for c in costs)
-    assert f"costs {low * 100:.1f} to {high * 100:.1f}% in logical error per round" in en
-    assert all(int(r["errors_window"]) > int(r["errors_whole"]) for r in accuracy)  # "positive in every experiment"
+        for cell in cells:
+            assert cell in changelog, cell
+    # "about 1%", "0.3% for plain Union-Find at d = 3", "more errors in every experiment"
+    values = [c["eps_cost"] * 100 for c in costs]
+    assert values[0] == min(values) and all(0.7 < v < 1.3 for v in values[1:])
+    low = f"{values[0]:.1f}"
+    assert low == "0.3" and f"({low}% for plain Union-Find at d = 3)" in en and f"plain Union-Find at d = 3)" in roadmap
+    assert f"({low.replace('.', ',')} % pour Union-Find simple à d = 3)" in fr
+    assert all(int(r["errors_window"]) > int(r["errors_whole"]) for r in accuracy)
+    # per experiment: the ranges, the chi squares and the inverse-variance average quoted in the doc
+    whole_fraction = [int(r["errors_whole"]) / int(r["shots"]) for r in accuracy]
+    assert f"({min(whole_fraction) * 100:.0f}% to {max(whole_fraction) * 100:.0f}% here)" in doc
+    for (d, mode), quoted in {(3, "plain"): ("0.0% to 0.6%", "11.3"), (3, "correlated"): ("0.3% to 2.1%", "28.9")}.items():
+        each = [google_stream.windowing_cost([r]) for r in accuracy if int(r["distance"]) == d and r["mode"] == mode]
+        cost = np.array([e["eps_cost"] for e in each])
+        weight = 1 / np.array([e["eps_cost_se"] for e in each]) ** 2
+        mean = float((cost * weight).sum() / weight.sum())
+        assert f"{cost.min() * 100:.1f}% to {cost.max() * 100:.1f}%" == quoted[0] and quoted[0] in doc
+        assert f"{((cost - mean) ** 2 * weight).sum():.1f}" == quoted[1] and f"χ² = {quoted[1]} on 17" in doc
+    gaps = []
+    for c in costs:
+        each = [google_stream.windowing_cost([r]) for r in accuracy
+                if int(r["distance"]) == c["distance"] and r["mode"] == c["mode"]]
+        weight = 1 / np.array([e["eps_cost_se"] for e in each]) ** 2
+        gaps.append(abs(float((np.array([e["eps_cost"] for e in each]) * weight).sum() / weight.sum()) - c["eps_cost"]))
+    assert 0.0001 < max(gaps) <= 0.0002 and "gives the same numbers within 0.02%" in doc
+    # against the 250-round run: its standard errors, and how far apart the two are
+    far = [abs(c["eps_cost"] - s["eps_cost"]) / math.hypot(c["eps_cost_se"], s["eps_cost_se"])
+           for c, s in zip(costs, summary)]
+    assert f"{max(far):.1f}" == "1.7" and "agrees within 1.7 standard errors" in doc
+    ses = [s["eps_cost_se"] * 100 for s in summary]
+    assert f"standard errors are {min(ses):.1f} to {max(ses):.1f}%" in doc
+    assert f"standard errors of {min(ses):.1f} to {max(ses):.1f}%" in en
+    pooled = [s["errors_whole"] / s["shots"] for s in summary]
+    assert f"between {min(pooled) * 100:.0f}% and {max(pooled) * 100:.0f}%" in doc
+    # the example of what "relative" means: plain Union-Find at d = 5
+    c = costs[2]
+    eps = (1 - (1 - 2 * c["errors_whole"] / c["shots"]) ** (1 / 90)) / 2 * 100
+    assert f"ε goes from {eps:.2f}% to {eps * (1 + c['eps_cost']):.2f}% for plain Union-Find at d = 5" in doc
 
 
 def test_cores_for():

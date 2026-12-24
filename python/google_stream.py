@@ -34,8 +34,9 @@ threads    Is the model right? Wall time per shot with 1, 2, 4, ... threads
 
 Results: results/google/google_stream.csv (one row per experiment and mode),
 google_stream_threads.csv (one per thread count), google_stream_backlog.csv
-(delay traces at the largest distance) and google_stream.png. Timing wants an
-idle machine; the accuracy columns do not care.
+(delay traces at the largest distance) and google_stream.png; --accuracy
+writes google_stream_accuracy.csv. Timing wants an idle machine; the accuracy
+columns do not care.
 """
 from __future__ import annotations
 
@@ -69,7 +70,10 @@ THREAD_FIELDS = ["patch", "distance", "basis", "rounds", "mode", "threads", "wal
 BACKLOG_FIELDS = ["patch", "distance", "basis", "mode", "cores", "stream_ms", "delay_us"]
 ACCURACY_CSV = RESULTS / "google_stream_accuracy.csv"
 ACCURACY_FIELDS = FIELDS[:FIELDS.index("timing_shots")]
-PERIODS = 8        # the accuracy run takes experiments of at least this many window periods
+# The accuracy run takes experiments of at least this many window periods: the
+# windows at the two ends of a shot are not bulk windows, and 8 keeps them a
+# minority while the error fraction stays far from one half.
+PERIODS = 8
 
 
 def key(row) -> tuple:
@@ -282,6 +286,8 @@ def run_accuracy(root: Path, *, patches=None, bases=None, shots=50000, shape=(1.
         raise SystemExit(f"no experiments under {root}")
     lengths = accuracy_lengths(exps, shape, periods)
     exps = [e for e in exps if lengths.get(e.distance) == e.rounds]
+    if not exps:
+        raise SystemExit(f"no experiment under {root} holds {periods} window periods")
     log(f"{len(exps)} experiments under {root}; rounds per distance {lengths}")
     rows = []
     if resume:
@@ -292,6 +298,7 @@ def run_accuracy(root: Path, *, patches=None, bases=None, shots=50000, shape=(1.
         rows = [r for r in read_rows(out) if key(r) in complete]
         exps = [e for e in exps if (e.patch, e.basis, e.rounds) not in complete]
         log(f"{len(complete)} experiments already in {out}, {len(exps)} to go")
+    wrote = False
     for exp in exps:
         ready = prepare(exp, shots, shape, log)
         if ready is None:
@@ -310,8 +317,10 @@ def run_accuracy(root: Path, *, patches=None, bases=None, shots=50000, shape=(1.
                 f"vs whole {r['errors_whole']}  (only window wrong {r['window_only_wrong']}, "
                 f"only whole wrong {r['whole_only_wrong']})")
         write_rows(out, ACCURACY_FIELDS, rows)
-    log(f"wrote {out}")
-    return read_rows(out)
+        wrote = True
+    if wrote:
+        log(f"wrote {out}")
+    return read_rows(out) if rows else []
 
 
 def accuracy_summary(rows: list[dict]) -> list[dict]:
@@ -598,6 +607,9 @@ def main() -> None:
     ap.add_argument("--plot", action="store_true", help="draw the figure and print the table from --out")
     args = ap.parse_args()
     if args.accuracy:
+        if args.rounds is not None or args.threads is not None:
+            ap.error("--accuracy picks its own experiment lengths and measures no timing: "
+                     "drop --rounds and --threads (see --periods)")
         out = Path(args.out or ACCURACY_CSV)
         if not args.plot:
             if not args.root:

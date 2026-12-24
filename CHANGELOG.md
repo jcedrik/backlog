@@ -7,11 +7,11 @@
   experiment of Google's dataset that still holds 8 window periods, every
   shot, no timing: after 250 rounds the error fraction is close to one half
   and the comparison loses its resolution. Measured on 50, 90 and 130 rounds
-  (d = 3, 5, 7): windowing costs +0.29% ± 0.05%, +1.09% ± 0.16% and
-  +0.76% ± 0.28% in logical error per round for plain Union-Find, and
-  +0.95% ± 0.08%, +1.22% ± 0.16% and +1.20% ± 0.28% for correlated decoding.
-  The 250-round run had detected none for plain Union-Find at its resolution
-  of about 1%.
+  (d = 3, 5, 7): windowing raises the logical error per round, relative to
+  whole-shot decoding, by +0.29% ± 0.05%, +1.09% ± 0.16% and +0.76% ± 0.28%
+  for plain Union-Find, and by +0.95% ± 0.08%, +1.22% ± 0.16% and
+  +1.20% ± 0.28% for correlated decoding. The 250-round run had detected
+  none for plain Union-Find, with standard errors of 0.8 to 1.2%.
 
 ## 0.7.0 (2026-12-24)
 

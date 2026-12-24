@@ -54,7 +54,8 @@ print("logical error rate:", (decoder.decode_batch(dets) != obs).any(axis=1).mea
   at Willow's pace, a round every 1.1 µs. A 4-core laptop keeps up at d = 3,
   about five times faster than the syndromes arrive, and falls behind at d = 7,
   where the scheduling model asks for at least 5 cores (11 with
-  correlations). Windowing costs 0.3 to 1.2% in logical error per round.
+  correlations). Windowing raises the logical error per round by about 1%
+  (0.3% for plain Union-Find at d = 3).
   [Details](#real-time-on-real-data-would-it-keep-up-with-willow).
 - **Circuits without coordinates.** `detector_basis` and `circuit_layers`
   read the X or Z type and the time layer of every detector from the model
@@ -260,7 +261,7 @@ average is not the whole story either: at d = 9 and p = 0.1% the core is busy
 both sides) in parallel, and each seam between two cores as soon as both
 have committed ([how it works](docs/decoder.md#8-parallel-windows-more-cores-no-backlog)).
 
-- **Top left: no accuracy lost.** 0.8 to 1.3% more logical errors than
+- **Top left: about 1% of accuracy.** 0.8 to 1.3% more logical errors than
   whole-shot decoding on the same shots, like sliding windows.
 - **Top right: real speedup.** 2 threads are 1.54 to 1.79 times faster than
   one on this 2-core machine (d = 5 to 17). A scheduling model built from the
@@ -414,13 +415,15 @@ passes ([details](docs/google-data.md#streaming-would-it-keep-up)):
 | Correlated, α = 0.5: cores by the model (lower bound) | 3 | 7 | 11 |
 | Correlated, α = 0.5: measured on a 4-core laptop | 0.49 µs, 18 of 18 keep up | 2.11 µs, 0 of 8 keep up | 4.16 µs, 0 of 2 keep up |
 
-- **Windowing costs 0.3 to 1.2% in logical error per round.** Against
-  whole-shot decoding of the same shots, on the experiments of 50, 90 and
+- **Windowing raises the logical error per round by about 1%.** Relative
+  to whole-shot decoding of the same shots, on the experiments of 50, 90 and
   130 rounds (d = 3, 5, 7), 50,000 shots each: +0.29% ± 0.05%,
   +1.09% ± 0.16% and +0.76% ± 0.28% for plain Union-Find, +0.95% ± 0.08%,
-  +1.22% ± 0.16% and +1.20% ± 0.28% for correlated decoding, positive in
-  every experiment. The 250-round experiments cannot see it: their error
-  fraction is close to one half and the same comparison resolves about 1%.
+  +1.22% ± 0.16% and +1.20% ± 0.28% for correlated decoding, with more
+  errors in every experiment. The ± is over shots; d = 7 is a single patch.
+  The 250-round experiments resolve this poorly: their error fraction is
+  close to one half and the same comparison has standard errors of 0.5 to
+  1.2%.
 - **On a laptop** (i7-8665U, 4 cores; throughput of batch decoding, not a
   delay), four threads decode d = 3 about five times faster than Willow
   produces syndromes, keep up at d = 5 in 6 experiments of 8 with plain
@@ -518,6 +521,7 @@ make noise-study # the decomposition gap with CX or CZ gates, uniform or SI1000 
 make predecoder  # lazy and partial predecoders: work, accuracy, time (~10 min, idle machine)
 make google-data # decode Google's Willow surface code data, backlog vs PyMatching (needs the data, see docs)
 make google-stream # the same data through parallel windows: cores that keep up with a 1.1 µs cycle (~1 h, idle machine)
+make google-stream-accuracy # what windowing costs in logical error, on the shorter experiments (~15 min)
 make demo        # the browser demo at http://localhost:8000/demo/
 make compare     # PyMatching vs Union-Find sweep with sinter (long, resumable)
 make streaming   # sliding windows: accuracy, latency, backlog (a few minutes)
