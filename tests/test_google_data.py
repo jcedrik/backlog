@@ -244,6 +244,48 @@ def test_stream(tmp_path, monkeypatch, tick_ns):
     assert out.with_suffix(".png").stat().st_size > 10_000
 
 
+def test_stream_accuracy(tmp_path):
+    """python/google_stream.py --accuracy: per distance the shortest experiment that
+    holds enough window periods, whole-shot against windowed decoding, no timing."""
+    sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "python"))
+    import google_data
+    import google_stream
+
+    root = tmp_path / "data"
+    make_dataset(root, distances=(3, 5), rounds=(6, 30, 50), shots=3000)
+    exps = google_data.discover(root, None, None, None)
+    # 8 periods of 2 d layers: 48 at d = 3 (r50 has 51), 80 at d = 5 (nothing that long here)
+    assert google_stream.accuracy_lengths(exps) == {3: 50}
+    # 4 periods: 24 layers at d = 3 (r30 has 31), 40 at d = 5 (r50 has 51)
+    assert google_stream.accuracy_lengths(exps, periods=4) == {3: 30, 5: 50}
+    out = tmp_path / "accuracy.csv"
+    rows = google_stream.run_accuracy(root, shots=3000, periods=4, out=out, log=lambda *_: None)
+    assert [(r["patch"], r["rounds"], r["mode"]) for r in rows] == [
+        ("d3_at_q0_3", "30", "plain"), ("d3_at_q0_3", "30", "correlated"),
+        ("d5_at_q0_5", "50", "plain"), ("d5_at_q0_5", "50", "correlated")]
+    assert list(rows[0]) == google_stream.ACCURACY_FIELDS and "machine" not in rows[0]
+    for r in rows:
+        whole, window = int(r["errors_whole"]), int(r["errors_window"])
+        assert r["shots"] == "3000" and 0 < whole < 1500 and abs(window - whole) <= 0.3 * whole + 10
+        assert window - whole == int(r["window_only_wrong"]) - int(r["whole_only_wrong"])
+        assert (r["commit"], r["buffer"], r["seam"]) == (r["distance"],) * 3
+    # the same counts as the timed run gives on the same shots
+    timed = google_stream.run(root, rounds=30, patches=["d3_at_q0_3"], shots=3000, timing_shots=50, threads=[1],
+                              out=tmp_path / "timed.csv", log=lambda *_: None)
+    for a, b in zip(rows[:2], timed):
+        assert all(a[k] == b[k] for k in google_stream.ACCURACY_FIELDS)
+    # a stopped run carries on
+    log = []
+    assert google_stream.run_accuracy(root, shots=3000, periods=4, out=out, resume=True, log=log.append) == rows
+    assert any(line.startswith("2 experiments already in") for line in log)
+    summary = google_stream.accuracy_summary(rows)
+    assert [(s["distance"], s["mode"], s["rounds"], s["experiments"]) for s in summary] == [
+        (3, "plain", [30], 1), (3, "correlated", [30], 1), (5, "plain", [50], 1), (5, "correlated", [50], 1)]
+    assert all(math.isfinite(s["eps_cost"]) and s["eps_cost_se"] > 0 for s in summary)
+    text = google_stream.accuracy_table(summary)
+    assert text.count("+-") == 4 and "correlated" in text
+
+
 def _stream_row(patch, whole, window, only_window, only_whole, shots=10000):
     return dict(patch=patch, distance="5", basis="X", rounds="100", mode="plain", shots=str(shots),
                 errors_whole=str(whole), errors_window=str(window), window_only_wrong=str(only_window),

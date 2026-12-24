@@ -1,5 +1,13 @@
 # Changelog
 
+## Unreleased
+
+- `python/google_stream.py --accuracy` and `make google-stream-accuracy`: the
+  cost of windowing where it shows best. Per distance, the shortest
+  experiment of Google's dataset that still holds 8 window periods, every
+  shot, no timing: after 250 rounds the error fraction is close to one half
+  and the comparison loses its resolution.
+
 ## 0.7.0 (2026-12-24)
 
 - `python/google_stream.py` and `make google-stream`: the 250-round

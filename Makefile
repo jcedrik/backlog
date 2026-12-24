@@ -3,7 +3,8 @@ PY ?= python3
 .PHONY: help deps install cpp test test-cpp test-py test-cli mutants tsan quick baseline plot \
         compare plots streaming streaming-plot parallel parallel-plot scaling latency correlated \
         correlated-speed correlated-plot noise-study noise-study-plot predecoder predecoder-plot \
-        google-data google-data-plot google-stream google-stream-plot faults faults-plot demo \
+        google-data google-data-plot google-stream google-stream-plot google-stream-accuracy \
+        faults faults-plot demo \
         demo-preview quickstart hw hw-sim all clean
 
 help:  ## list targets
@@ -114,6 +115,9 @@ google-stream:  ## stream Google's 250-round experiments through parallel window
 
 google-stream-plot:  ## redraw results/google/google_stream.png and print the table
 	$(PY) python/google_stream.py --plot
+
+google-stream-accuracy:  ## the cost of windowing on Google's shorter experiments, where it shows best (~15 min)
+	$(PY) python/google_stream.py $(DATA) --accuracy
 
 faults:  ## exhaustive fault enumeration, d = 3 and 5: which pairs each decoder gets wrong (~6 min)
 	$(PY) python/fault_distance.py
