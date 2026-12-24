@@ -50,7 +50,8 @@ print("taux d'erreur logique :", (decoder.decode_batch(dets) != obs).any(axis=1)
   décodée par backlog à côté de PyMatching et des propres décodeurs de
   Google. Union-Find corrélé est 1 à 10 % derrière le couplage corrélé de
   Google sur le même modèle de bruit (d = 3 à 7), 30 % plus rapide par tirage
-  que celui de PyMatching, et Λ passe de 1,5 à 1,8 avec les corrélations.
+  que celui de PyMatching à d = 7, et Λ passe de 1,5 à 1,8 avec les
+  corrélations.
   [Détails](#données-réelles--les-expériences-de-code-de-surface-willow-de-google).
 - **Et en temps réel.** Les mêmes syndromes passés en flux dans des fenêtres
   en parallèle, au rythme de Willow, une ronde toutes les 1,1 µs. Un portable
@@ -68,7 +69,7 @@ print("taux d'erreur logique :", (decoder.decode_batch(dets) != obs).any(axis=1)
   uniforme et SI1000 décomposent mal les mêmes erreurs ; ces erreurs portent
   6,1 % de la probabilité sous bruit uniforme et 3,0 % sous SI1000 (d = 3,
   portes CX).
-  [Détails (en anglais)](docs/correlated-decoding-decomposition.md).
+  [Détails (en anglais)](docs/correlated-decoding-decomposition.md#noise-model-or-gates).
 
 <details>
 <summary>Nouveau dans la v0.6 : la démo dans le navigateur, le prédécodeur, le préfixe FPGA qui passe à l'échelle, l'étude du bruit, le kit serveur</summary>
@@ -82,6 +83,7 @@ print("taux d'erreur logique :", (decoder.decode_batch(dets) != obs).any(axis=1)
   d = 5 et p = 0,1 %, sans changer une seule réponse sur 9 000 000 de
   tirages. `"partial"` va plus vite à bas taux d'erreur, mais coûte en
   exactitude à p = 0,3 %.
+  [Détails](#prédécodeur--les-tirages-faciles-sans-union-find).
 - **Le cœur FPGA passe à l'échelle.** Un préfixe parallèle de Kogge-Stone
   remplace les chaînes en série : à N = 128, la Fmax sur l'iCE40 passe de
   9,8 à 41 MHz, avec les mêmes sorties bit à bit. [Détails](hardware/README.md).
@@ -657,7 +659,9 @@ docs/          fonctionnement du décodeur, état de l'art, feuille de route (en
 Fait : base Stim + PyMatching, Union-Find pondéré piloté par événements avec
 intégration sinter, fenêtres glissantes avec le backlog mesuré, fenêtres
 parallèles, décodage corrélé avec la règle régularisée et une vérification
-exacte de la distance effective. Ensuite : mesurer le nouvel ordonnanceur sur
+exacte de la distance effective, un prédécodeur, une démo dans le navigateur,
+et les données de Willow de Google décodées en entier et en temps réel.
+Ensuite : mesurer le nouvel ordonnanceur sur
 une machine avec beaucoup de cœurs physiques, le décodage corrélé à d = 7 et
 plus en énumérant les triplets de fautes, puis un cœur VHDL 2D pour le
 surface code, pour qu'un petit FPGA fasse le travail de plusieurs cœurs de

@@ -35,8 +35,10 @@ cmake.source-dir = "cpp"
 cmake.build-type = "Release"
 wheel.packages = ["src/backlog"]
 # The source distribution carries what builds and tests the package, not the
-# experiments, their results or the hardware.
-sdist.exclude = ["results", "hardware", "python", "examples", "scripts", ".github"]
+# experiments, their results or the hardware, nor the tests of the experiment
+# scripts under python/.
+sdist.exclude = ["results", "hardware", "python", "examples", "scripts", ".github",
+                 "tests/test_google_data.py"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

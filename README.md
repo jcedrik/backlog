@@ -47,8 +47,9 @@ print("logical error rate:", (decoder.decode_batch(dets) != obs).any(axis=1).mea
   Willow surface code dataset (Nature 2025, 21 million shots, d = 3, 5, 7),
   decoded by backlog next to PyMatching and next to Google's own decoders.
   Correlated Union-Find is 1 to 10% behind Google's correlated matching on
-  the same noise model (d = 3 to 7), 30% faster per shot than PyMatching's,
-  and Λ goes from 1.5 to 1.8 with correlations. [Details](#real-data-googles-willow-surface-code-experiments).
+  the same noise model (d = 3 to 7), 30% faster per shot than PyMatching's
+  at d = 7, and Λ goes from 1.5 to 1.8 with correlations.
+  [Details](#real-data-googles-willow-surface-code-experiments).
 - **And in real time.** The same syndromes streamed through parallel windows
   at Willow's pace, a round every 1.1 µs. A 4-core laptop keeps up at d = 3,
   about five times faster than the syndromes arrive, and falls behind at d = 7,
@@ -63,7 +64,7 @@ print("logical error rate:", (decoder.decode_batch(dets) != obs).any(axis=1).mea
 - **Why the noise model changes the decomposition gap.** Uniform noise and
   SI1000 mis-split the same errors; those errors carry 6.1% of the
   probability under uniform noise and 3.0% under SI1000 (d = 3, CX gates).
-  [Details](docs/correlated-decoding-decomposition.md).
+  [Details](docs/correlated-decoding-decomposition.md#noise-model-or-gates).
 
 <details>
 <summary>New in v0.6: the browser demo, the predecoder, the scalable FPGA scan, the noise study, the server kit</summary>
@@ -616,7 +617,8 @@ docs/          how the decoder works, related work, roadmap
 Done: Stim + PyMatching baseline, weighted event-driven Union-Find with
 sinter integration, sliding-window streaming with the backlog measured,
 parallel windows, correlated decoding with the regularized rule and an exact
-check of the effective distance. Next: measure the new scheduler on a machine
+check of the effective distance, a predecoder, a browser demo, and Google's
+Willow data decoded whole and in real time. Next: measure the new scheduler on a machine
 with many physical cores, correlated decoding at d = 7 and beyond by
 enumerating triples of faults, then a 2D surface code core in VHDL, so one
 small FPGA can do the work of many CPU cores. Details in

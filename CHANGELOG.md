@@ -18,7 +18,8 @@
 - `backlog.circuit_layers`: the time layer of every detector from the
   circuit's measurements, with no coordinates. `SlidingWindowDecoder` and
   `ParallelWindowDecoder.from_circuit` fall back on it, so they work on
-  circuits without Stim's coordinates.
+  circuits without Stim's coordinates. Their `from_dem` takes `layers=` for
+  models without coordinates.
 - `python/google_data.py` and `make google-data`: decode Google's Willow
   surface code experiments (Nature 2025, Zenodo 13273331) with PyMatching and
   backlog, plain and correlated, on Google's SI1000 model and on edge
