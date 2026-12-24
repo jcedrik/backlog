@@ -145,6 +145,174 @@ batch decoding on one laptop core, so not a real-time latency. Measured edge
 probabilities help the plain decoders by 3 to 4% but not the correlated ones,
 whose conditional probabilities still come from the SI1000 model.
 
+## Streaming: would it keep up?
+
+The numbers above decode a whole shot at once. A decoder attached to the
+processor cannot: syndromes arrive one round per cycle, 1.1 µs on Willow, and
+if corrections do not follow at that pace the delay grows without bound (the
+backlog problem this repository is named after). `make google-stream` puts the
+250-round experiments through the real-time path instead:
+
+```bash
+make google-stream                      # about an hour, on an idle machine
+make google-stream DATA=/path/to/unzipped
+python python/google_stream.py data/google --resume   # carry on a stopped run
+make google-stream-plot
+```
+
+Each shot is decoded with parallel windows (core windows that commit d rounds
+with d rounds of buffer on each side, seams of d rounds; `--window` changes
+the shape), plain and correlated, and three things are recorded in
+`results/google/google_stream.csv`:
+
+- **Accuracy.** Logical errors of windowed and whole-shot decoding on the
+  same shots, and how many shots each gets wrong alone, so the cost of
+  windowing on real syndromes is a paired comparison.
+- **Work, and cores.** The work time of every window, measured in C++, gives
+  the decoding work per committed round. A scheduling model then replays the
+  shots end to end as one stream (a round every 1.1 µs, a window starts when
+  its last round is in, N cores take ready windows in order) and reports the
+  cores that keep up with 15% headroom and the delay from "the data a window
+  needs is complete" to "its period is committed".
+- **The model against real threads.** Wall time per shot with 1, 2, 4, ...
+  threads on the machine at hand, next to the model's prediction for each
+  count (`google_stream_threads.csv`), and the measured decoding time per
+  round next to the cycle.
+
+Time layers come from the circuit itself (`backlog.circuit_layers`: a
+detector belongs to the readout block of its latest measurement), so no
+coordinate convention is assumed.
+
+### What came out
+
+![Decoding work per round of Willow syndromes against the 1.1 µs cycle at d = 3, 5, 7, and the backlog in the model at d = 7 with 1, 9, 10, 11 and 22 cores](../results/google/google_stream.png)
+
+The 28 experiments of 250 rounds (18 at d = 3, 8 at d = 5, 2 at d = 7),
+20,000 shots each for accuracy and 2,000 for timing, on a laptop (Intel
+i7-8665U, 4 cores, 8 hardware threads, under WSL 2). Every time is the best
+of three passes.
+
+| d | Decoder | ε cost of windowing | z | Work per round | Cores, model (lower bound) | Delay p99, model | Measured on the laptop |
+|---|---|---|---|---|---|---|---|
+| 3 | Union-Find | +0.20% ± 1.18% | +0.17 | 0.61 µs | 1 | 83 µs | 0.23 µs per round on 4 threads, 18 of 18 keep up |
+| 3 | correlated, α = 0.5 | −0.75% ± 1.02% | −0.75 | 1.30 µs | 3 | 105 µs | 0.49 µs on 4 threads, 18 of 18 keep up |
+| 5 | Union-Find | +0.59% ± 0.98% | +0.60 | 2.13 µs | 3 | 245 µs | 0.90 µs on 4 threads, 6 of 8 keep up |
+| 5 | correlated, α = 0.5 | +1.35% ± 0.50% | +2.68 | 4.96 µs | 7 | 541 µs | 2.11 µs on 4 threads, 0 of 8 keep up |
+| 7 | Union-Find | −0.50% ± 0.82% | −0.61 | 4.04 µs | 5 | 124 µs | 1.82 µs on 4 threads, 0 of 2 keep up |
+| 7 | correlated, α = 0.5 | +0.87% ± 0.55% | +1.58 | 10.02 µs | 11 | 450 µs | 4.16 µs on 8 threads, 0 of 2 keep up |
+
+How to read the columns:
+
+- **ε cost** is the logical error per round of windowed decoding over that
+  of whole-shot decoding, minus one, with its standard error; z is the paired
+  test on the shots only one of the two gets wrong.
+- **Cores** and **delay** come from the scheduling model, each the highest
+  among the experiments of the distance, cores with 15% headroom. The delay
+  runs from the moment the last round a window needs has arrived to the
+  commit of its period, so it leaves out the wait for that data (up to 3 d
+  rounds: 9.9, 16.5 and 23.1 µs at d = 3, 5, 7). The model is fed with
+  best-of-three work times, so its tails say nothing about the jitter of a
+  real machine.
+- **Measured on the laptop** is throughput, not delay: the wall time to
+  decode a batch of shots with that many threads, per round, at the thread
+  count with the best average, and the number of experiments where it is
+  under the 1.1 µs a round takes to arrive. No arrival clock is involved.
+
+What the numbers say:
+
+- **Windowing: no cost detected for plain Union-Find, about 1% for
+  correlated decoding.** For plain Union-Find none of the three distances
+  differs from zero (z between −0.61 and +0.60), with a resolution of about
+  1%: a cost up to about 2.5% is not excluded, and the 0.8 to 1.3% these
+  windows cost on simulated noise would not have been seen. Correlated
+  decoding loses +1.35% ± 0.50% at d = 5 (2.7 standard errors) and
+  +0.87% ± 0.55% at d = 7 (1.6, not significant on its own), and nothing
+  detectable at d = 3. That plain and correlated differ is not established
+  either. The reason for the low resolution: after 250 rounds the error
+  fraction, pooled per distance, is between 34% and 49%, close to a coin
+  flip, where counts hardly move whatever the decoder does (177,844 errors
+  against 177,825 at d = 3). So the cost is given per round, from
+  1 − 2P = (1 − 2ε)^250 on the pooled shots. The experiments of 50 to 110
+  rounds of the same dataset would be a sharper test (`--rounds`); that run
+  is not done.
+- **Work.** A round of Willow syndromes takes 0.61 µs of decoding at d = 3,
+  2.13 µs at d = 5 and 4.04 µs at d = 7; correlated decoding takes 2.2 to 2.5
+  times that. Windows redo the rounds of their buffers, so this is 1.6 to 2.3
+  times the work of decoding the whole shot at once.
+- **Cores, by the model.** One core has 1.1 µs per round. The model gives 1
+  core for plain Union-Find at d = 3, 3 at d = 5 and 5 at d = 7, and 3, 7 and
+  11 for correlated decoding. In the model those counts keep the delay under
+  a millisecond (p99 at most 541 µs, worst period 756 µs). The right panel
+  is the hardest d = 7 experiment, correlated: with one core the decoder is
+  3.8 s behind after 0.46 s of syndromes; with 9 cores, one below the model's
+  bare minimum, it ends 9.7 ms behind and still drifts; from 10 cores on the
+  delay is flat. Each point of a trace is the worst delay of a stretch of the
+  stream (300 stretches), not the typical one.
+- **The model's counts on real threads.** Where the count could be tried on
+  the laptop's 4 cores (all of d = 3, and plain Union-Find at d = 5: 44
+  cases), it held in 42. Every d = 3 experiment keeps up on no more threads
+  than the model's count. At d = 5 the four experiments given 2 cores keep up on 2 threads,
+  barely (1.02 to 1.09 µs per round for a 1.1 µs budget), and of the four
+  given 3 cores two fall behind even on 4 threads (`d5_at_q4_7` X at 1.34 µs
+  and `d5_at_q8_7` Z at 1.21 µs). The counts of 5, 7 and 11 could not be
+  tried at all.
+- **Why they are lower bounds.** Model over measured wall time, lowest,
+  median and highest run:
+
+  | Threads | d = 3 (36 runs) | d = 5 (16 runs) | d = 7 (4 runs) |
+  |---|---|---|---|
+  | 1 | +2%, +6%, +20% | +1%, +5%, +7% | +4%, +5%, +5% |
+  | 2 | −16%, −3%, +11% | −11%, −4%, +3% | −17%, −10%, −7% |
+  | 4 | −31%, −17%, +21% | −32%, −20%, −10% | −26%, −24%, −22% |
+  | 8 | −91%, −83%, −72% | −73%, −62%, −44% | −59%, −53%, −47% |
+
+  With one thread the windows timed one by one add up to more than the shot
+  timed whole, so the work above is overstated by about 5%. From 2 threads on
+  the model is optimistic, and more so as the distance grows: at 4 threads
+  the measured time is more than 15% above the model in 40 runs of 56, and in
+  all 4 at d = 7 (28 to 36% above), so the 15% headroom is too small on this
+  machine. Four threads give 2.5 times the speed of one in the median run
+  (2.0 to 3.2) where the model expects 3.1 (2.6 to 3.3), and 8 hardware
+  threads on these 4 cores are slower than 4 threads in 54 runs of 56, up to
+  5.6 times at d = 3. The same laptop fell short of the model on simulated
+  noise too ([decoder.md](decoder.md), "Checked on a real 4-core laptop"),
+  where the cause was mostly its clock dropping as cores wake up; whether a
+  server with pinned cores does better is not measured here.
+- **A floor that cores do not buy back.** At d = 7 the median delay in the
+  model is about 56 µs for plain Union-Find and about 145 µs for correlated
+  decoding, and the trace with 22 cores sits on the one with 11. Cores keep
+  the queue empty; a window still has to be decoded by one of them, so only
+  a faster core or a smaller window brings that down.
+- **On the laptop.** Four threads decode d = 3 at 0.23 µs per round, about
+  five times faster than Willow produces syndromes (0.49 µs correlated,
+  twice faster), in all 18 experiments. At d = 5 plain Union-Find keeps up
+  in 6 experiments of 8 (0.66 to 1.34 µs per round; one of the six is at
+  1.06 µs, 96% of the budget). Beyond that it falls behind: 2.11 µs per round
+  for correlated decoding at d = 5, 1.82 µs for plain Union-Find at d = 7.
+
+The whole-shot times of this run (2.55 µs per round at d = 7, 6.33 µs
+correlated) are the best of three passes over 2,000 shots on an idle machine.
+The 3.2 and 7.6 µs of the section above are another measurement: one pass
+over every shot of the experiments of 110 rounds and more, during the full
+run.
+
+For scale: on its 72-qubit processor Google ran a real-time decoder at
+distance 5 with an average latency of 63 µs, measured on the running system
+from the last round received to the correction returned
+([arXiv:2408.13687](https://arxiv.org/abs/2408.13687)). The delays above are
+not comparable with it: they come from a model fed with laptop timings.
+
+What this does not measure: the syndromes come from a file, not from a control
+system, so there is no network or readout latency, and the cores are those of
+a laptop, not of hardware next to the fridge. Its clock ticks every 100 ns
+under WSL, several percent of a window at d = 3 and negligible at d = 7. No
+delay is measured on real threads: the laptop column is batch throughput. The
+stream is made of the bulk windows of an experiment's shots laid end to end
+(the first window of a shot and its last two are left out), not one long run.
+Only the 250-round experiments are streamed. And the core counts come from a
+scheduling model that real threads follow to 2 threads and that is 24% under
+the measured time at 4 threads at d = 7 (median).
+
 ## Reading the numbers
 
 The logical error per round is ε = (1 − (1 − 2 P_L)^(1/rounds)) / 2 for one

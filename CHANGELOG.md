@@ -2,6 +2,23 @@
 
 ## Unreleased
 
+- `python/google_stream.py` and `make google-stream`: the 250-round
+  experiments of Google's dataset through the real-time path. Parallel
+  windows, plain and correlated, against whole-shot decoding on the same
+  shots; the decoding work per round of real syndromes; the cores that keep
+  up with Willow's 1.1 µs cycle and the delay they leave, from a scheduling
+  model checked against real threads. Measured on the 28 experiments of 250
+  rounds: 0.61, 2.13 and 4.04 µs of work per round at d = 3, 5, 7 (1.30,
+  4.96 and 10.02 µs correlated), so 1, 3 and 5 cores by the model (3, 7 and
+  11), lower bounds: at 4 threads the model is 17 to 24% under the measured
+  time. No cost of windowing detected for plain Union-Find at a resolution
+  of about 1%; +1.35% ± 0.50% in logical error per round for correlated
+  decoding at d = 5. A 4-core laptop keeps up at d = 3 and falls behind at
+  d = 7.
+- `backlog.circuit_layers`: the time layer of every detector from the
+  circuit's measurements, with no coordinates. `SlidingWindowDecoder` and
+  `ParallelWindowDecoder.from_circuit` fall back on it, so they work on
+  circuits without Stim's coordinates.
 - `python/google_data.py` and `make google-data`: decode Google's Willow
   surface code experiments (Nature 2025, Zenodo 13273331) with PyMatching and
   backlog, plain and correlated, on Google's SI1000 model and on edge

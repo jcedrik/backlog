@@ -10,8 +10,8 @@ from ._core import ParallelWindowDecoder as _CoreParallel
 from ._core import ReferenceDecoder as _CoreReference
 from ._core import SlidingWindowDecoder as _CoreWindow
 from ._core import UnionFindDecoder as _CoreDecoder
-from .dem import (Correlations, GraphEdges, decompose_by_basis, dem_correlations, dem_to_edges,
-                  detector_layers)
+from .dem import (Correlations, GraphEdges, circuit_layers, decompose_by_basis, dem_correlations,
+                  dem_to_edges, detector_layers)
 
 
 _PREDECODE = {None: 0, "lazy": 1, "partial": 2}
@@ -217,17 +217,23 @@ class SlidingWindowDecoder(_Decoder):
 
     @classmethod
     def from_dem(cls, dem: stim.DetectorErrorModel, *, commit: int, buffer: int,
-                 correlated: bool = False, decompose: str = "basis",
+                 correlated: bool = False, decompose: str = "basis", layers=None,
                  **kwargs) -> "SlidingWindowDecoder":
         edges, corr = _graph_and_correlations(dem, correlated, decompose)
-        return cls(edges, detector_layers(dem), commit=commit, buffer=buffer,
-                   correlations=corr, **kwargs)
+        return cls(edges, detector_layers(dem) if layers is None else layers,
+                   commit=commit, buffer=buffer, correlations=corr, **kwargs)
 
     @classmethod
     def from_circuit(cls, circuit: stim.Circuit, *, commit: int, buffer: int,
                      **kwargs) -> "SlidingWindowDecoder":
-        return cls.from_dem(circuit.detector_error_model(decompose_errors=True),
-                            commit=commit, buffer=buffer, **kwargs)
+        """Layers come from the detector coordinates, or from the circuit's
+        measurements (``circuit_layers``) when it has none."""
+        dem = circuit.detector_error_model(decompose_errors=True)
+        try:
+            layers = detector_layers(dem)
+        except ValueError:
+            layers = circuit_layers(circuit)
+        return cls.from_dem(dem, commit=commit, buffer=buffer, layers=layers, **kwargs)
 
     @property
     def num_layers(self) -> int:
@@ -290,17 +296,23 @@ class ParallelWindowDecoder(_Decoder):
 
     @classmethod
     def from_dem(cls, dem: stim.DetectorErrorModel, *, commit: int, buffer: int,
-                 correlated: bool = False, decompose: str = "basis",
+                 correlated: bool = False, decompose: str = "basis", layers=None,
                  **kwargs) -> "ParallelWindowDecoder":
         edges, corr = _graph_and_correlations(dem, correlated, decompose)
-        return cls(edges, detector_layers(dem), commit=commit, buffer=buffer,
-                   correlations=corr, **kwargs)
+        return cls(edges, detector_layers(dem) if layers is None else layers,
+                   commit=commit, buffer=buffer, correlations=corr, **kwargs)
 
     @classmethod
     def from_circuit(cls, circuit: stim.Circuit, *, commit: int, buffer: int,
                      **kwargs) -> "ParallelWindowDecoder":
-        return cls.from_dem(circuit.detector_error_model(decompose_errors=True),
-                            commit=commit, buffer=buffer, **kwargs)
+        """Layers come from the detector coordinates, or from the circuit's
+        measurements (``circuit_layers``) when it has none."""
+        dem = circuit.detector_error_model(decompose_errors=True)
+        try:
+            layers = detector_layers(dem)
+        except ValueError:
+            layers = circuit_layers(circuit)
+        return cls.from_dem(dem, commit=commit, buffer=buffer, layers=layers, **kwargs)
 
     @property
     def num_layers(self) -> int:

@@ -52,6 +52,14 @@ print("taux d'erreur logique :", (decoder.decode_batch(dets) != obs).any(axis=1)
   Google sur le même modèle de bruit (d = 3 à 7), 30 % plus rapide par tirage
   que celui de PyMatching, et Λ passe de 1,5 à 1,8 avec les corrélations.
   [Détails](#données-réelles--les-expériences-de-code-de-surface-willow-de-google).
+- **Et en temps réel.** Les mêmes syndromes passés en flux dans des fenêtres
+  en parallèle, au rythme de Willow, une ronde toutes les 1,1 µs. Un portable
+  à 4 cœurs suit à d = 3, environ cinq fois plus vite que les syndromes
+  arrivent, et décroche à d = 7, où le modèle d'ordonnancement demande au
+  moins 5 cœurs (11 avec les corrélations). Aucun coût des fenêtres détecté
+  pour Union-Find simple à une résolution d'environ 1 % ; environ 1 % pour le
+  décodage corrélé.
+  [Détails](#temps-réel-sur-données-réelles--suivre-le-rythme-de-willow).
 
 ## Nouveau dans la v0.6
 
@@ -399,6 +407,53 @@ par code sur les durées et moyennée par distance comme dans l'article :
   4 % et les corrélés pas du tout : les corrélations restent celles du modèle
   SI1000, et les deux ne concordent plus.
 
+### Temps réel sur données réelles : suivre le rythme de Willow
+
+![Travail de décodage par ronde de syndromes Willow face au cycle de 1,1 µs à d = 3, 5, 7, et le backlog dans le modèle à d = 7 avec 1, 9, 10, 11 et 22 cœurs](results/google/google_stream.png)
+
+Le tableau ci-dessus décode un tirage entier d'un coup. Un décodeur branché
+sur le processeur ne peut pas : Willow produit une ronde de syndromes toutes
+les 1,1 µs, et un décodeur plus lent que ça prend un retard qu'il ne rattrape
+jamais. `make google-stream` passe les 28 expériences de 250 rondes par le
+chemin temps réel, des fenêtres en parallèle avec un commit de d rondes, un
+buffer de d rondes et des coutures de d rondes : 20 000 tirages chacune pour
+la précision, 2 000 pour le temps, chaque temps étant le meilleur de trois
+passes ([détails](docs/google-data.md#streaming-would-it-keep-up)) :
+
+| | d = 3 | d = 5 | d = 7 |
+|---|---|---|---|
+| Union-Find : travail de décodage par ronde | 0,61 µs | 2,13 µs | 4,04 µs |
+| Union-Find : cœurs selon le modèle (borne inférieure) | 1 | 3 | 5 |
+| Union-Find : mesuré sur un portable à 4 cœurs | 0,23 µs par ronde, 18 expériences sur 18 suivent | 0,90 µs, 6 sur 8 suivent | 1,82 µs, aucune sur 2 ne suit |
+| Corrélé, α = 0,5 : travail de décodage par ronde | 1,30 µs | 4,96 µs | 10,02 µs |
+| Corrélé, α = 0,5 : cœurs selon le modèle (borne inférieure) | 3 | 7 | 11 |
+| Corrélé, α = 0,5 : mesuré sur un portable à 4 cœurs | 0,49 µs, 18 sur 18 suivent | 2,11 µs, aucune sur 8 ne suit | 4,16 µs, aucune sur 2 ne suit |
+
+- **Fenêtres : aucun coût détecté pour Union-Find simple, environ 1 % pour
+  le décodage corrélé.** Erreur logique par ronde face au décodage du tirage
+  entier, sur les mêmes tirages : +0,20 % ± 1,18 %, +0,59 % ± 0,98 % et
+  −0,50 % ± 0,82 % à d = 3, 5, 7 pour Union-Find simple, donc rien de détecté
+  à une résolution d'environ 1 % (un coût jusqu'à 2,5 % n'est pas exclu).
+  Décodage corrélé : +1,35 % ± 0,50 % à d = 5 et +0,87 % ± 0,55 % à d = 7.
+  Après 250 rondes la fraction d'erreurs est proche d'un demi, et c'est ce
+  qui limite la résolution ; les expériences plus courtes seraient un test
+  plus fin.
+- **Sur un portable** (i7-8665U, 4 cœurs ; un débit de décodage par lots, pas
+  un délai), quatre threads décodent d = 3 environ cinq fois plus vite que
+  Willow produit les syndromes, suivent à d = 5 dans 6 expériences sur 8 avec
+  Union-Find simple, et décrochent au-delà : 1,82 µs par ronde à d = 7.
+- **Les nombres de cœurs du modèle sont des bornes inférieures.** Là où un
+  nombre a pu être essayé sur les 4 cœurs du portable, il a tenu dans 42 cas
+  sur 44 ; les deux ratés sont des expériences à d = 5 à qui le modèle donne
+  3 cœurs, en retard même sur 4 threads. À 4 threads le modèle est de 17 à
+  24 % sous le temps mesuré (médiane par distance), plus que sa marge de
+  15 %. Les nombres de 5, 7 et 11 n'ont pas roulé sur de vrais cœurs.
+- **Dans le modèle**, ces nombres gardent le délai entre les données
+  complètes et le commit sous la milliseconde (p99 d'au plus 541 µs). Avec un
+  seul cœur à d = 7, corrélé, le décodeur a 3,8 s de retard après 0,46 s de
+  syndromes ; avec 9 cœurs il dérive encore ; à partir de 10 le délai est
+  plat.
+
 ### Matériel (v0 : 1D, non pondéré)
 
 Cœur Union-Find en VHDL, exact bit à bit contre son modèle de référence sur
@@ -481,6 +536,7 @@ make correlated  # corrélé contre simple contre PyMatching, mêmes tirages (~1
 make noise-study # l'écart de décomposition avec portes CX ou CZ, bruit uniforme ou SI1000 (~3 min)
 make predecoder  # prédécodeurs paresseux et partiel : travail, exactitude, temps (~10 min)
 make google-data # décode les données Willow de Google, backlog contre PyMatching (voir docs)
+make google-stream # les mêmes données en fenêtres parallèles : les cœurs qui suivent un cycle de 1,1 µs (~1 h, machine au repos)
 make demo        # la démo dans le navigateur, sur http://localhost:8000/demo/
 make compare     # balayage PyMatching contre Union-Find avec sinter (long, reprenable)
 make streaming   # fenêtres glissantes : précision, latence, backlog (quelques minutes)
@@ -558,7 +614,9 @@ docs/          fonctionnement du décodeur, état de l'art, feuille de route (en
   n'a pas roulé sur un serveur avec des cœurs dédiés ([une commande, environ
   une demi-heure](docs/server-scaling.md)). Le flux rejoue des
   fenêtres mesurées sur des tirages indépendants, une approximation d'une
-  seule longue expérience.
+  seule longue expérience. Sur les données de Google aussi : les 3 cœurs du
+  modèle à d = 5 ne suffisent pas sur 4 vrais threads dans deux expériences
+  sur huit, et ses 5, 7 et 11 cœurs n'ont pas roulé sur de vrais cœurs.
 - **Un seul modèle de bruit, ou presque.** Les chiffres simulés sont pour un
   bruit uniforme au niveau circuit ; les constantes de régularisation en
   particulier sont à réajuster pour un autre modèle. Les données de Google
