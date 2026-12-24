@@ -17,7 +17,7 @@ from .dem import (Correlations, GraphEdges, circuit_layers, decompose_by_basis, 
 from .sinter_decoder import (SinterParallelWindowDecoder, SinterSlidingWindowDecoder,
                              SinterUnionFindDecoder, sinter_decoders)
 
-__version__ = "0.6.0"
+__version__ = "0.7.0"
 
 __all__ = [
     "Correlations",

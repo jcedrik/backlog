@@ -6,14 +6,16 @@ abstract: >-
   synchronous reference, with correlated (two-pass) decoding and the
   regularized reweighting rule, sliding and parallel window decoding for
   streaming, a predecoder, Stim and sinter integration, a VHDL implementation
-  checked bit for bit against its model, and a browser demo of the algorithm.
+  checked bit for bit against its model, a browser demo of the algorithm, and
+  the decoding of Google's Willow surface code experiments, whole shots and
+  in real time.
 authors:
   - family-names: "Dorélas"
     given-names: "Jean-Cédrik"
 type: software
 license: MIT
-version: "0.6.0"
-date-released: "2026-11-05"
+version: "0.7.0"
+date-released: "2026-12-24"
 doi: "10.5281/zenodo.24015235"
 repository-code: "https://github.com/jcedrik/backlog"
 keywords:

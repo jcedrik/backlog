@@ -47,7 +47,11 @@ To publish to PyPI without storing a token, once:
    `wheels.yml`, environment `pypi`;
 2. on GitHub, Settings > Environments > New environment `pypi`.
 
-Then a release is: bump the version in `pyproject.toml` and
-`src/backlog/__init__.py`, add its entry to `CHANGELOG.md`, commit, then push a
-signed tag (`git tag -s v0.5.0 -m "backlog 0.5.0" && git push origin v0.5.0`).
-The PyPI page shows `docs/pypi.md`, so its links must be absolute.
+Then a release is: bump the version in `pyproject.toml`,
+`src/backlog/__init__.py` and `CITATION.cff` (with its `date-released`), add
+its entry to `CHANGELOG.md`, bring `docs/pypi.md` up to date (the PyPI page
+shows it, frozen at upload, so its links must be absolute), commit, run the
+`wheels` workflow by hand on `main` to check that every wheel builds, then
+push a signed tag (`git tag -s v0.5.0 -m "backlog 0.5.0" && git push origin
+v0.5.0`). The tag publishes to PyPI. Zenodo archives the version once its
+GitHub Release is published, by hand, on that tag.

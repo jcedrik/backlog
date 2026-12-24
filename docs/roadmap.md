@@ -117,7 +117,7 @@ Next:
       (Nature 2025, Zenodo 13273331) decoded next to PyMatching and next to
       Google's shipped decoders. Union-Find is 8% behind matching at d = 7 and
       10% behind Google's correlated matching on the same model; the pipeline
-      reproduces Google's own fits within 2% ([docs/google-data.md](google-data.md))
+      reproduces Google's own fits within 3% ([docs/google-data.md](google-data.md))
 - [x] Real data in real time: the 28 experiments of 250 rounds streamed
       through parallel windows at Willow's 1.1 µs cycle. No cost of
       windowing detected for plain Union-Find at a resolution of about 1%,
