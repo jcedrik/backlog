@@ -43,7 +43,7 @@ decoder = backlog.UnionFindDecoder.from_circuit(circuit, correlated=True)
 print("taux d'erreur logique :", (decoder.decode_batch(dets) != obs).any(axis=1).mean())
 ```
 
-## Nouveau depuis la v0.6
+## Nouveau dans la v0.7
 
 - **Décodé sur un vrai ordinateur quantique.** Chaque expérience du jeu de
   données Willow de Google (Nature 2025, 21 millions de tirages, d = 3, 5, 7),
@@ -60,8 +60,18 @@ print("taux d'erreur logique :", (decoder.decode_batch(dets) != obs).any(axis=1)
   pour Union-Find simple à une résolution d'environ 1 % ; environ 1 % pour le
   décodage corrélé.
   [Détails](#temps-réel-sur-données-réelles--suivre-le-rythme-de-willow).
+- **Des circuits sans coordonnées.** `detector_basis` et `circuit_layers`
+  lisent le type X ou Z et la couche de temps de chaque détecteur dans le
+  modèle et le circuit, donc le décodage corrélé et le décodage par fenêtres
+  marchent sur des circuits sans coordonnées Stim, ceux de Google compris.
+- **Pourquoi le modèle de bruit change l'écart de décomposition.** Le bruit
+  uniforme et SI1000 décomposent mal les mêmes erreurs ; ces erreurs portent
+  6,1 % de la probabilité sous bruit uniforme et 3,0 % sous SI1000 (d = 3,
+  portes CX).
+  [Détails (en anglais)](docs/correlated-decoding-decomposition.md).
 
-## Nouveau dans la v0.6
+<details>
+<summary>Nouveau dans la v0.6 : la démo dans le navigateur, le prédécodeur, le préfixe FPGA qui passe à l'échelle, l'étude du bruit, le kit serveur</summary>
 
 - **Une démo dans le navigateur.** [Bascule des qubits sur un code de surface](https://jcedrik.github.io/backlog/demo/)
   et suis Union-Find pas à pas : rondes de croissance, fusions, épluchage, et
@@ -80,6 +90,8 @@ print("taux d'erreur logique :", (decoder.decode_batch(dets) != obs).any(axis=1)
   plus petit sur le montage d'arXiv:2610.26785. [Détails (en anglais)](docs/correlated-decoding-decomposition.md#noise-model-or-gates).
 - **Une commande pour un serveur à plusieurs cœurs.** `scripts/server_scaling.sh`
   mesure le décodeur parallèle sur 16 à 32 cœurs ([guide, en anglais](docs/server-scaling.md)).
+
+</details>
 
 <details>
 <summary>Nouveau dans la v0.5 : décodage corrélé, perte de distance, la trouvaille sur la décomposition</summary>

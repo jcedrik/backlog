@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.7.0 (2026-12-24)
 
 - `python/google_stream.py` and `make google-stream`: the 250-round
   experiments of Google's dataset through the real-time path. Parallel

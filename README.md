@@ -41,7 +41,7 @@ decoder = backlog.UnionFindDecoder.from_circuit(circuit, correlated=True)
 print("logical error rate:", (decoder.decode_batch(dets) != obs).any(axis=1).mean())
 ```
 
-## New since v0.6
+## New in v0.7
 
 - **Decoded on a real quantum computer.** Every experiment of Google's
   Willow surface code dataset (Nature 2025, 21 million shots, d = 3, 5, 7),
@@ -56,8 +56,17 @@ print("logical error rate:", (decoder.decode_batch(dets) != obs).any(axis=1).mea
   correlations). No cost of windowing detected for plain Union-Find at a
   resolution of about 1%; about 1% for correlated decoding.
   [Details](#real-time-on-real-data-would-it-keep-up-with-willow).
+- **Circuits without coordinates.** `detector_basis` and `circuit_layers`
+  read the X or Z type and the time layer of every detector from the model
+  and the circuit, so correlated and windowed decoding work on circuits that
+  carry no Stim coordinates, Google's included.
+- **Why the noise model changes the decomposition gap.** Uniform noise and
+  SI1000 mis-split the same errors; those errors carry 6.1% of the
+  probability under uniform noise and 3.0% under SI1000 (d = 3, CX gates).
+  [Details](docs/correlated-decoding-decomposition.md).
 
-## New in v0.6
+<details>
+<summary>New in v0.6: the browser demo, the predecoder, the scalable FPGA scan, the noise study, the server kit</summary>
 
 - **A browser demo.** [Flip qubits on a surface code](https://jcedrik.github.io/backlog/demo/)
   and step through Union-Find: growth rounds, merges, peeling, and whether
@@ -76,6 +85,8 @@ print("logical error rate:", (decoder.decode_batch(dets) != obs).any(axis=1).mea
   on the setup of arXiv:2610.26785. [Details](docs/correlated-decoding-decomposition.md#noise-model-or-gates).
 - **One command for a many-core server.** `scripts/server_scaling.sh`
   measures the parallel decoder on 16 to 32 cores ([guide](docs/server-scaling.md)).
+
+</details>
 
 <details>
 <summary>New in v0.5: correlated decoding, the distance loss, the decomposition finding</summary>
